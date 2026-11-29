@@ -107,3 +107,20 @@ def apply_act_as(request, result):
 
     request.acting_trainer = trainer
     return client, auth
+
+
+def deny_body_weight_change(request, category) -> None:
+    """
+    Raise PermissionDenied when a trainer acting as a client writes body weight
+
+    Body weight is stored as measurements of the client's body weight
+    category, so blocking /api/v2/weightentry/ alone is not enough.
+    """
+    # Imported here, the gym app loads before the measurements app
+    # wger
+    from wger.measurements.models.category import MetricType
+
+    if getattr(request, 'acting_trainer', None) is None or category is None:
+        return
+    if category.metric_type == MetricType.BODY_WEIGHT:
+        raise PermissionDenied('Trainers cannot change this for their clients')
