@@ -665,6 +665,8 @@ WGER_REQUEST_TIMEOUT = 60
 #
 WGER_SETTINGS = {
     'ALLOW_GUEST_USERS': True,
+    # Let signed-in users add ingredients through the API (POST /api/v2/ingredient/).
+    'ALLOW_USER_INGREDIENTS': False,
     'ALLOW_REGISTRATION': True,
     'ALLOW_UPLOAD_VIDEOS': False,
     'EMAIL_FROM': 'wger Workout Manager <wger@example.com>',
