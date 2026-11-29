@@ -56,8 +56,9 @@ def index(request):
     """
     if request.user.is_authenticated:
         return HttpResponseRedirect(reverse('core:dashboard'))
-    else:
-        return HttpResponseRedirect(reverse('software:features'))
+    if not settings.WGER_SETTINGS['LANDING_PAGE']:
+        return HttpResponseRedirect(reverse('core:user:login'))
+    return HttpResponseRedirect(reverse('software:features'))
 
 
 def demo_entries(request):

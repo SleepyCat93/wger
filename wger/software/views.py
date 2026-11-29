@@ -19,7 +19,9 @@ import logging
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.cache import cache
+from django.http import HttpResponseRedirect
 from django.shortcuts import render
+from django.urls import reverse
 
 # Third Party
 import requests
@@ -69,6 +71,10 @@ def features(request):
     """
     Render the landing page
     """
+    if not settings.WGER_SETTINGS['LANDING_PAGE']:
+        if request.user.is_authenticated:
+            return HttpResponseRedirect(reverse('core:dashboard'))
+        return HttpResponseRedirect(reverse('core:user:login'))
 
     context = fetch_github_stats()
 

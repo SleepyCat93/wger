@@ -666,6 +666,9 @@ WGER_REQUEST_TIMEOUT = 60
 WGER_SETTINGS = {
     'ALLOW_GUEST_USERS': True,
     'ALLOW_REGISTRATION': True,
+    # Show the public feature page to signed-out visitors. When False, the
+    # start page and the feature page go straight to the login form.
+    'LANDING_PAGE': True,
     'ALLOW_UPLOAD_VIDEOS': False,
     'EMAIL_FROM': 'wger Workout Manager <wger@example.com>',
     'EXERCISE_CACHE_TTL': 4 * 604800,  # one month; entries are invalidated on write
