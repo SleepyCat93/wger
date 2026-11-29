@@ -31,8 +31,16 @@ from drf_spectacular.utils import (
     OpenApiParameter,
     extend_schema,
 )
-from rest_framework import viewsets
+from rest_framework import (
+    mixins,
+    status,
+    viewsets,
+)
 from rest_framework.decorators import action
+from rest_framework.exceptions import (
+    MethodNotAllowed,
+    PermissionDenied,
+)
 from rest_framework.response import Response
 
 # wger
@@ -42,6 +50,7 @@ from wger.nutrition.api.filtersets import (
     LogItemFilterSet,
 )
 from wger.nutrition.api.serializers import (
+    IngredientCreateSerializer,
     IngredientImageSerializer,
     IngredientInfoSerializer,
     IngredientSerializer,
@@ -64,23 +73,30 @@ from wger.nutrition.models import (
     MealItem,
     NutritionPlan,
 )
+from wger.utils.language import load_language
 from wger.utils.pagination import (
     IngredientCursorPagination,
     IngredientLimitOffsetPagination,
 )
+from wger.utils.permissions import CreateOnlyPermission
 from wger.utils.viewsets import WgerOwnerObjectModelViewSet
 
 
 logger = logging.getLogger(__name__)
 
 
-class IngredientViewSet(viewsets.ReadOnlyModelViewSet):
+class IngredientViewSet(mixins.CreateModelMixin, viewsets.ReadOnlyModelViewSet):
     """
     API endpoint for ingredient objects. For a read-only endpoint with all
     the information of an ingredient, see /api/v2/ingredientinfo/
+
+    Signed-in users can add ingredients with POST when the instance enables
+    ALLOW_USER_INGREDIENTS. Ingredients are shared by everyone on the
+    instance and cannot be edited through the API once created.
     """
 
     serializer_class = IngredientSerializer
+    permission_classes = (CreateOnlyPermission,)
     # Restrict ordering to indexed columns
     ordering_fields = (
         'id',
@@ -109,6 +125,31 @@ class IngredientViewSet(viewsets.ReadOnlyModelViewSet):
         """
         self.throttle_scope = 'ingredient_list' if self.action == 'list' else 'ingredient_detail'
         return super().get_throttles()
+
+    def get_serializer_class(self):
+        if self.action == 'create':
+            return IngredientCreateSerializer
+        return self.serializer_class
+
+    def create(self, request, *args, **kwargs):
+        """
+        Add a new ingredient, if the instance allows it
+        """
+        if not settings.WGER_SETTINGS['ALLOW_USER_INGREDIENTS']:
+            raise MethodNotAllowed(request.method)
+
+        if request.user.userprofile.is_temporary:
+            raise PermissionDenied('Guest users cannot add ingredients')
+
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        language = serializer.validated_data.get('language') or load_language()
+        ingredient = serializer.save(language=language, license_author=request.user.username)
+
+        return Response(
+            IngredientSerializer(ingredient, context=self.get_serializer_context()).data,
+            status=status.HTTP_201_CREATED,
+        )
 
     @extend_schema(
         parameters=[
@@ -180,6 +221,7 @@ class IngredientInfoViewSet(IngredientViewSet):
     """
 
     serializer_class = IngredientInfoSerializer
+    http_method_names = ['get', 'head', 'options']
 
     def get_queryset(self):
         """Optimize the queryset with select_related to avoid n+1 queries"""

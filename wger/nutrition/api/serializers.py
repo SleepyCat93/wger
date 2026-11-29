@@ -30,6 +30,7 @@ from wger.core.api.serializers import (
     LanguageSerializer,
     LicenseSerializer,
 )
+from wger.core.models import Language
 from wger.nutrition.models import (
     Image,
     Ingredient,
@@ -90,6 +91,52 @@ class IngredientImageSerializer(serializers.ModelSerializer):
             'license_author_url',
             'license_derivative_source_url',
         )
+
+
+class IngredientCreateSerializer(serializers.ModelSerializer):
+    """
+    Serializer to add an ingredient through the API
+
+    Values are per 100 g, as everywhere else. Language, license and author
+    are set by the view, the license being the instance default.
+    """
+
+    # The model field is not editable, so it has to be declared here
+    language = serializers.PrimaryKeyRelatedField(queryset=Language.objects.all(), required=False)
+
+    class Meta:
+        model = Ingredient
+        fields = (
+            'name',
+            'brand',
+            'code',
+            'language',
+            'energy',
+            'protein',
+            'carbohydrates',
+            'carbohydrates_sugar',
+            'fat',
+            'fat_saturated',
+            'fiber',
+            'sodium',
+            'is_vegan',
+            'is_vegetarian',
+        )
+
+    def validate(self, data):
+        """
+        The macronutrients of 100 g cannot weigh more than 100 g
+        """
+        total = sum(data.get(field) or 0 for field in ('protein', 'carbohydrates', 'fat', 'fiber'))
+        if total > 100:
+            raise serializers.ValidationError(
+                'Protein, carbohydrates, fat and fiber add up to more than 100 g'
+            )
+        if (data.get('carbohydrates_sugar') or 0) > data.get('carbohydrates', 0):
+            raise serializers.ValidationError('Sugar cannot be more than carbohydrates')
+        if (data.get('fat_saturated') or 0) > data.get('fat', 0):
+            raise serializers.ValidationError('Saturated fat cannot be more than fat')
+        return data
 
 
 class IngredientSerializer(serializers.ModelSerializer):

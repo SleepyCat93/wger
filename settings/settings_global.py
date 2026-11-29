@@ -665,6 +665,8 @@ WGER_REQUEST_TIMEOUT = 60
 #
 WGER_SETTINGS = {
     'ALLOW_GUEST_USERS': True,
+    # Let signed-in users add ingredients through the API (POST /api/v2/ingredient/).
+    'ALLOW_USER_INGREDIENTS': False,
     'ALLOW_REGISTRATION': True,
     # Show the public feature page to signed-out visitors. When False, the
     # start page and the feature page go straight to the login form.
