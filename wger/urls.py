@@ -43,6 +43,7 @@ from wger.core.api import views as core_api_views
 from wger.exercises.api import views as exercises_api_views
 from wger.exercises.sitemap import ExercisesSitemap
 from wger.gallery.api import views as gallery_api_views
+from wger.gym.api import views as gym_api_views
 from wger.manager.api import views as manager_api_views
 from wger.measurements.api import views as measurements_api_views
 from wger.nutrition.api import views as nutrition_api_views
@@ -64,6 +65,7 @@ router = routers.DefaultRouter()
 
 # Manager app
 router.register(r'routine', manager_api_views.RoutineViewSet, basename='routine')
+router.register(r'trainer-client', gym_api_views.TrainerClientViewSet, basename='trainer-client')
 router.register(r'templates', manager_api_views.UserRoutineTemplateViewSet, basename='templates')
 router.register(
     r'public-templates',

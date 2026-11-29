@@ -40,10 +40,17 @@ def activate_user_timezone(user) -> None:
 
 
 class TimezoneActivationMixin:
-    """Activates the authenticated user's timezone, see activate_user_timezone"""
+    """
+    Activates the authenticated user's timezone, see activate_user_timezone,
+    after applying a trainer's X-Act-As-User header (wger.gym.acting)
+    """
 
     def authenticate(self, request):
-        result = super().authenticate(request)
+        # Imported here: the gym models are not ready when settings load this module
+        # wger
+        from wger.gym.acting import apply_act_as
+
+        result = apply_act_as(request, super().authenticate(request))
         if result is not None:
             activate_user_timezone(result[0])
         return result
