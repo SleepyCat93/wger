@@ -32,6 +32,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 # wger
+from wger.gym.acting import deny_body_weight_change
 from wger.measurements import dynamic
 from wger.measurements.api.aggregates import (
     DEFAULT_MAX_POINTS,
@@ -85,6 +86,10 @@ class CategoryViewSet(WgerOwnerObjectModelViewSet):
         Set the owner
         """
         serializer.save(user=self.request.user)
+
+    def perform_update(self, serializer):
+        deny_body_weight_change(self.request, serializer.instance)
+        serializer.save()
 
     def perform_destroy(self, instance):
         """
@@ -155,11 +160,21 @@ class MeasurementViewSet(WgerOwnerObjectModelViewSet):
 
         return Measurement.objects.filter(category__user=self.request.user)
 
+    def perform_create(self, serializer):
+        deny_body_weight_change(self.request, serializer.validated_data.get('category'))
+        serializer.save()
+
+    def perform_update(self, serializer):
+        deny_body_weight_change(self.request, serializer.instance.category)
+        deny_body_weight_change(self.request, serializer.validated_data.get('category'))
+        serializer.save()
+
     def perform_destroy(self, instance):
         """
         A calculated entry is maintained by the server; deleting one would
         only have the next reconcile recreate it
         """
+        deny_body_weight_change(self.request, instance.category)
         if instance.source == MeasurementSource.CALCULATED:
             raise PermissionDenied('A calculated entry is maintained by the server')
         instance.delete()

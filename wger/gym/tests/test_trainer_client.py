@@ -27,6 +27,11 @@ from wger.core.tests.base_testcase import WgerTestCase
 from wger.gym.acting import can_act_for
 from wger.gym.models import TrainerClient
 from wger.manager.models import Routine
+from wger.measurements.models import (
+    Category,
+    Measurement,
+)
+from wger.measurements.models.category import MetricType
 
 
 def api_as(username: str, act_as: User | None = None) -> APIClient:
@@ -125,6 +130,43 @@ class ActAsTestCase(WgerTestCase):
         self.assertEqual(api.get('/api/v2/userprofile/').status_code, status.HTTP_200_OK)
         response = api.patch('/api/v2/userprofile/', {'height': 150}, format='json')
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_body_weight_measurements_read_only(self):
+        weight = Category.objects.create(
+            user=self.client_user, name='Peso', unit='kg', metric_type=MetricType.BODY_WEIGHT
+        )
+        waist = Category.objects.create(user=self.client_user, name='Cintura', unit='cm')
+        entry = Measurement.objects.create(category=weight, date='2026-11-28T08:00:00Z', value=70)
+        api = api_as('trainer1', act_as=self.client_user)
+
+        data = {'category': weight.pk, 'date': '2026-11-29T08:00:00Z', 'value': '69'}
+        self.assertEqual(api.post('/api/v2/measurement/', data, format='json').status_code, 403)
+        url = f'/api/v2/measurement/{entry.pk}/'
+        self.assertEqual(api.patch(url, {'value': '60'}, format='json').status_code, 403)
+        self.assertEqual(api.delete(url).status_code, 403)
+        response = api.patch(
+            f'/api/v2/measurement-category/{weight.pk}/', {'unit': 'lb'}, format='json'
+        )
+        self.assertEqual(response.status_code, 403)
+
+        # Moving another entry into the weight category is blocked too
+        other = Measurement.objects.create(category=waist, date='2026-11-28T08:00:00Z', value=80)
+        response = api.patch(
+            f'/api/v2/measurement/{other.pk}/', {'category': weight.pk}, format='json'
+        )
+        self.assertEqual(response.status_code, 403)
+
+        # Other measurements are the trainer's to record
+        data = {'category': waist.pk, 'date': '2026-11-29T08:00:00Z', 'value': '79'}
+        self.assertEqual(api.post('/api/v2/measurement/', data, format='json').status_code, 201)
+
+        # The client keeps full control of their own weight
+        own = api_as('member1').post(
+            '/api/v2/measurement/',
+            {'category': weight.pk, 'date': '2026-11-29T08:00:00Z', 'value': '69'},
+            format='json',
+        )
+        self.assertEqual(own.status_code, 201)
 
     def test_cannot_manage_assignments_while_acting(self):
         api = api_as('trainer1', act_as=self.client_user)
