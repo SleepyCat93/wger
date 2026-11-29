@@ -1,0 +1,85 @@
+#  This file is part of wger Workout Manager <https://github.com/wger-project>.
+#  Copyright (C) 2013 - 2021 wger Team
+#
+#  wger Workout Manager is free software: you can redistribute it and/or modify
+#  it under the terms of the GNU Affero General Public License as published by
+#  the Free Software Foundation, either version 3 of the License, or
+#  (at your option) any later version.
+#
+#  wger Workout Manager is distributed in the hope that it will be useful,
+#  but WITHOUT ANY WARRANTY; without even the implied warranty of
+#  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+#  GNU Affero General Public License for more details.
+#
+#  You should have received a copy of the GNU Affero General Public License
+#  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# Django
+from django.db.models import Q
+
+# Third Party
+from rest_framework import (
+    mixins,
+    permissions,
+    viewsets,
+)
+
+# wger
+from wger.gym.api.serializers import TrainerClientSerializer
+from wger.gym.models import TrainerClient
+
+
+def is_manager(user) -> bool:
+    return user.has_perm('gym.manage_gym') or user.has_perm('gym.manage_gyms')
+
+
+class TrainerClientPermission(permissions.BasePermission):
+    """
+    Trainers read their own clients; gym managers assign and remove them
+    """
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not (user and user.is_authenticated):
+            return False
+        # Never through X-Act-As-User: a trainer acting as a client is the client
+        if getattr(request, 'acting_trainer', None) is not None:
+            return False
+        if request.method in permissions.SAFE_METHODS:
+            return is_manager(user) or user.has_perm('gym.gym_trainer')
+        return is_manager(user)
+
+
+class TrainerClientViewSet(
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.CreateModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    """
+    Clients assigned to trainers
+
+    Trainers get their own clients. Gym managers get, assign and remove the
+    clients of the trainers in their gym (general managers: in every gym).
+    A trainer can act on behalf of these clients with the X-Act-As-User header.
+    """
+
+    serializer_class = TrainerClientSerializer
+    permission_classes = (TrainerClientPermission,)
+    filterset_fields = ('trainer', 'client')
+    ordering_fields = ('client__username', 'created')
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return TrainerClient.objects.none()
+
+        user = self.request.user
+        qs = TrainerClient.objects.select_related('trainer', 'client')
+        if user.has_perm('gym.manage_gyms'):
+            return qs
+        if user.has_perm('gym.manage_gym'):
+            return qs.filter(
+                Q(trainer__userprofile__gym=user.userprofile.gym) | Q(trainer=user)
+            ).distinct()
+        return qs.filter(trainer=user)

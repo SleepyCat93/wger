@@ -1,0 +1,68 @@
+#  This file is part of wger Workout Manager <https://github.com/wger-project>.
+#  Copyright (C) 2013 - 2021 wger Team
+#
+#  wger Workout Manager is free software: you can redistribute it and/or modify
+#  it under the terms of the GNU Affero General Public License as published by
+#  the Free Software Foundation, either version 3 of the License, or
+#  (at your option) any later version.
+#
+#  wger Workout Manager is distributed in the hope that it will be useful,
+#  but WITHOUT ANY WARRANTY; without even the implied warranty of
+#  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+#  GNU Affero General Public License for more details.
+#
+#  You should have received a copy of the GNU Affero General Public License
+#  along with this program.  If not, see <http://www.gnu.org/licenses/>.
+
+# Django
+from django.contrib.auth.models import User
+
+# Third Party
+from rest_framework import serializers
+
+# wger
+from wger.gym.acting import is_privileged
+from wger.gym.helpers import is_same_gym
+from wger.gym.models import TrainerClient
+
+
+class TrainerClientSerializer(serializers.ModelSerializer):
+    """
+    A trainer's client, with the client's names for display
+    """
+
+    client_username = serializers.CharField(source='client.username', read_only=True)
+    client_first_name = serializers.CharField(source='client.first_name', read_only=True)
+    client_last_name = serializers.CharField(source='client.last_name', read_only=True)
+    trainer_username = serializers.CharField(source='trainer.username', read_only=True)
+
+    class Meta:
+        model = TrainerClient
+        fields = (
+            'id',
+            'trainer',
+            'trainer_username',
+            'client',
+            'client_username',
+            'client_first_name',
+            'client_last_name',
+            'created',
+        )
+        read_only_fields = ('created',)
+
+    def validate(self, data):
+        trainer: User = data['trainer']
+        client: User = data['client']
+        manager: User = self.context['request'].user
+
+        if not trainer.has_perm('gym.gym_trainer'):
+            raise serializers.ValidationError({'trainer': 'This user is not a trainer.'})
+        if trainer.pk == client.pk or is_privileged(client):
+            raise serializers.ValidationError({'client': 'Trainers and managers cannot be clients'})
+        if not is_same_gym(trainer, client):
+            raise serializers.ValidationError({'client': "The client is not in the trainer's gym."})
+        if not manager.has_perm('gym.manage_gyms') and not is_same_gym(manager, trainer):
+            raise serializers.ValidationError({'trainer': 'You can only manage your own gym.'})
+        if TrainerClient.objects.filter(trainer=trainer, client=client).exists():
+            raise serializers.ValidationError({'client': 'This client is already assigned.'})
+        return data
