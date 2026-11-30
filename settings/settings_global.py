@@ -22,6 +22,7 @@ from datetime import timedelta
 from pathlib import Path
 
 # Third Party
+from corsheaders.defaults import default_headers as default_cors_headers
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from jwt.algorithms import RSAAlgorithm
@@ -630,7 +631,11 @@ SIMPLE_JWT = {
 # CORS headers: allow all hosts to access the API
 #
 CORS_ORIGIN_ALLOW_ALL = True
-CORS_URLS_REGEX = r'^/api/.*$'
+# The REST API and allauth's app endpoints (login, token refresh, password
+# change), so a packaged app served from its own origin can sign in.
+CORS_URLS_REGEX = r'^/(api|allauth/app)/.*$'
+# The default headers plus the one trainers use to act for a client
+CORS_ALLOW_HEADERS = (*default_cors_headers, 'x-act-as-user')
 
 #
 # Ignore these URLs if they cause 404
