@@ -15,6 +15,7 @@
 #  along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 # Django
+from django.contrib.auth.models import User
 from django.db.models import Q
 
 # Third Party
@@ -30,6 +31,7 @@ from rest_framework import (
 from wger.gym.acting import is_privileged
 from wger.gym.api.serializers import (
     ClientGoalSerializer,
+    GymMemberSerializer,
     TrainerClientSerializer,
 )
 from wger.gym.models import (
@@ -131,3 +133,41 @@ class ClientGoalView(generics.RetrieveUpdateAPIView):
             return ClientGoal.objects.filter(user=user).first() or ClientGoal(user=user)
         goal, _ = ClientGoal.objects.get_or_create(user=user)
         return goal
+
+
+class GymMemberPermission(permissions.BasePermission):
+    """
+    Only gym managers, never through X-Act-As-User
+    """
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not (user and user.is_authenticated):
+            return False
+        if getattr(request, 'acting_trainer', None) is not None:
+            return False
+        return is_manager(user)
+
+
+class GymMemberViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Users a gym manager can assign: trainers and clients of their gym
+
+    General managers (manage_gyms) get every gym. Used to assign clients to
+    trainers (see trainer-client).
+    """
+
+    serializer_class = GymMemberSerializer
+    permission_classes = (GymMemberPermission,)
+    filterset_fields = ('is_active',)
+    ordering_fields = ('username', 'first_name', 'last_name')
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return User.objects.none()
+
+        user = self.request.user
+        qs = User.objects.select_related('userprofile').order_by('username')
+        if user.has_perm('gym.manage_gyms'):
+            return qs.filter(userprofile__gym__isnull=False)
+        return qs.filter(userprofile__gym=user.userprofile.gym)

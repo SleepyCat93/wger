@@ -80,3 +80,32 @@ class ClientGoalSerializer(serializers.ModelSerializer):
         model = ClientGoal
         fields = ('steps_per_day', 'cardio_minutes_week', 'use_macros', 'updated')
         read_only_fields = ('updated',)
+
+
+class GymMemberSerializer(serializers.ModelSerializer):
+    """
+    A user of the manager's gym, with what the assignment screen needs
+    """
+
+    is_trainer = serializers.SerializerMethodField()
+    can_be_client = serializers.SerializerMethodField()
+    gym = serializers.IntegerField(source='userprofile.gym_id', read_only=True)
+
+    class Meta:
+        model = User
+        fields = (
+            'id',
+            'username',
+            'first_name',
+            'last_name',
+            'gym',
+            'is_active',
+            'is_trainer',
+            'can_be_client',
+        )
+
+    def get_is_trainer(self, user: User) -> bool:
+        return user.has_perm('gym.gym_trainer')
+
+    def get_can_be_client(self, user: User) -> bool:
+        return user.is_active and not is_privileged(user)

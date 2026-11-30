@@ -243,3 +243,42 @@ class TrainerClientApiTestCase(WgerTestCase):
             self.url, {'trainer': self.trainer1.pk, 'client': self.member2.pk}, format='json'
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+
+class GymMemberApiTestCase(WgerTestCase):
+    """
+    The list of gym users a manager assigns clients from
+    """
+
+    url = '/api/v2/gym-member/'
+
+    def usernames(self, api):
+        response = api.get(f'{self.url}?limit=200')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        return {u['username']: u for u in response.data['results']}
+
+    def test_manager_sees_own_gym(self):
+        users = self.usernames(api_as('manager1'))
+        self.assertIn('member1', users)
+        self.assertIn('trainer1', users)
+        self.assertNotIn('member6', users)
+        self.assertTrue(users['trainer1']['is_trainer'])
+        self.assertFalse(users['trainer1']['can_be_client'])
+        self.assertTrue(users['member1']['can_be_client'])
+        self.assertFalse(users['member1']['is_trainer'])
+
+    def test_general_manager_sees_every_gym(self):
+        users = self.usernames(api_as('general_manager1'))
+        self.assertIn('member1', users)
+        self.assertIn('member6', users)
+
+    def test_trainer_and_member_cannot_list(self):
+        self.assertEqual(api_as('trainer1').get(self.url).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(api_as('member1').get(self.url).status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_not_while_acting(self):
+        trainer = User.objects.get(username='trainer1')
+        client = User.objects.get(username='member1')
+        TrainerClient.objects.create(trainer=trainer, client=client)
+        api = api_as('trainer1', act_as=client)
+        self.assertEqual(api.get(self.url).status_code, status.HTTP_403_FORBIDDEN)
