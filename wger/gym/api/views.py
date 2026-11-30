@@ -18,15 +18,24 @@
 from django.db.models import Q
 
 # Third Party
+from drf_spectacular.utils import extend_schema
 from rest_framework import (
+    generics,
     mixins,
     permissions,
     viewsets,
 )
 
 # wger
-from wger.gym.api.serializers import TrainerClientSerializer
-from wger.gym.models import TrainerClient
+from wger.gym.acting import is_privileged
+from wger.gym.api.serializers import (
+    ClientGoalSerializer,
+    TrainerClientSerializer,
+)
+from wger.gym.models import (
+    ClientGoal,
+    TrainerClient,
+)
 
 
 def is_manager(user) -> bool:
@@ -83,3 +92,38 @@ class TrainerClientViewSet(
                 Q(trainer__userprofile__gym=user.userprofile.gym) | Q(trainer=user)
             ).distinct()
         return qs.filter(trainer=user)
+
+
+class ClientGoalPermission(permissions.BasePermission):
+    """
+    Everybody reads their own goals. Goals are the trainer's call: they are
+    changed by a trainer acting as the client, or by trainers and gym staff
+    for themselves, never by a plain client.
+    """
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not (user and user.is_authenticated):
+            return False
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        if getattr(request, 'acting_trainer', None) is not None:
+            return True
+        return is_privileged(user)
+
+
+@extend_schema(summary='Activity goals (steps, cardio) of the logged-in user')
+class ClientGoalView(generics.RetrieveUpdateAPIView):
+    """
+    Steps and cardio goals, and whether the trainer uses macro goals
+
+    One row per user at this address (no id), created empty on first read.
+    With X-Act-As-User it is the client's row.
+    """
+
+    serializer_class = ClientGoalSerializer
+    permission_classes = (ClientGoalPermission,)
+
+    def get_object(self) -> ClientGoal:
+        goal, _ = ClientGoal.objects.get_or_create(user=self.request.user)
+        return goal

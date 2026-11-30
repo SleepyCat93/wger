@@ -325,6 +325,11 @@ urlpatterns += [
         name='userprofile',
     ),
     path(
+        'api/v2/client-goal/',
+        gym_api_views.ClientGoalView.as_view(),
+        name='client-goal',
+    ),
+    path(
         'api/v2/userprofile/verify-email/',
         core_api_views.VerifyEmailView.as_view(),
         name='userprofile-verify-email',

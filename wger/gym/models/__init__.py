@@ -16,6 +16,7 @@
 
 # Local
 from .admin_user_note import AdminUserNote
+from .client_goal import ClientGoal
 from .contract import (
     Contract,
     ContractOption,

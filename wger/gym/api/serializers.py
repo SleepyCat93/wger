@@ -23,7 +23,10 @@ from rest_framework import serializers
 # wger
 from wger.gym.acting import is_privileged
 from wger.gym.helpers import is_same_gym
-from wger.gym.models import TrainerClient
+from wger.gym.models import (
+    ClientGoal,
+    TrainerClient,
+)
 
 
 class TrainerClientSerializer(serializers.ModelSerializer):
@@ -66,3 +69,14 @@ class TrainerClientSerializer(serializers.ModelSerializer):
         if TrainerClient.objects.filter(trainer=trainer, client=client).exists():
             raise serializers.ValidationError({'client': 'This client is already assigned.'})
         return data
+
+
+class ClientGoalSerializer(serializers.ModelSerializer):
+    """
+    Activity goals of the logged-in user (or of the client a trainer acts as)
+    """
+
+    class Meta:
+        model = ClientGoal
+        fields = ('steps_per_day', 'cardio_minutes_week', 'use_macros', 'updated')
+        read_only_fields = ('updated',)
