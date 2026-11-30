@@ -24,6 +24,7 @@ from rest_framework import serializers
 from wger.gym.acting import is_privileged
 from wger.gym.helpers import is_same_gym
 from wger.gym.models import (
+    ClientConsent,
     ClientGoal,
     TrainerClient,
 )
@@ -38,6 +39,7 @@ class TrainerClientSerializer(serializers.ModelSerializer):
     client_first_name = serializers.CharField(source='client.first_name', read_only=True)
     client_last_name = serializers.CharField(source='client.last_name', read_only=True)
     trainer_username = serializers.CharField(source='trainer.username', read_only=True)
+    client_consented = serializers.SerializerMethodField()
 
     class Meta:
         model = TrainerClient
@@ -49,9 +51,14 @@ class TrainerClientSerializer(serializers.ModelSerializer):
             'client_username',
             'client_first_name',
             'client_last_name',
+            'client_consented',
             'created',
         )
         read_only_fields = ('created',)
+
+    def get_client_consented(self, obj: TrainerClient) -> bool:
+        """Whether the client accepted the current privacy terms (a trainer can act for them)"""
+        return ClientConsent.has_current(obj.client)
 
     def validate(self, data):
         trainer: User = data['trainer']
@@ -109,3 +116,18 @@ class GymMemberSerializer(serializers.ModelSerializer):
 
     def get_can_be_client(self, user: User) -> bool:
         return user.is_active and not is_privileged(user)
+
+
+class ConsentSerializer(serializers.Serializer):
+    """
+    The privacy terms version the server asks for and the one the user accepted
+    """
+
+    required_version = serializers.CharField(read_only=True, allow_null=True)
+    accepted_version = serializers.CharField(read_only=True, allow_null=True)
+    accepted = serializers.DateTimeField(read_only=True, allow_null=True)
+    version = serializers.CharField(write_only=True, max_length=20)
+
+
+class AccountDeleteSerializer(serializers.Serializer):
+    password = serializers.CharField(write_only=True)

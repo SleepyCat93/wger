@@ -39,7 +39,10 @@ from wger.gym.helpers import (
     holds_permissions_beyond,
     is_same_gym,
 )
-from wger.gym.models import TrainerClient
+from wger.gym.models import (
+    ClientConsent,
+    TrainerClient,
+)
 
 
 ACT_AS_HEADER = 'HTTP_X_ACT_AS_USER'
@@ -101,6 +104,9 @@ def apply_act_as(request, result):
 
     if not can_act_for(trainer, client):
         raise PermissionDenied('You cannot act for this user')
+
+    if not ClientConsent.has_current(client):
+        raise PermissionDenied('This client has not accepted the privacy terms yet')
 
     if request.method not in SAFE_METHODS and request.path.startswith(READ_ONLY_PATHS):
         raise PermissionDenied('Trainers cannot change this for their clients')

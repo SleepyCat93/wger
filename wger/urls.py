@@ -331,6 +331,16 @@ urlpatterns += [
         name='client-goal',
     ),
     path(
+        'api/v2/consent/',
+        gym_api_views.ConsentView.as_view(),
+        name='consent',
+    ),
+    path(
+        'api/v2/account-delete/',
+        gym_api_views.AccountDeleteView.as_view(),
+        name='account-delete',
+    ),
+    path(
         'api/v2/userprofile/verify-email/',
         core_api_views.VerifyEmailView.as_view(),
         name='userprofile-verify-email',

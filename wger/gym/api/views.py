@@ -17,6 +17,7 @@
 # Django
 from django.contrib.auth.models import User
 from django.db.models import Q
+from django.utils.translation import gettext as _
 
 # Third Party
 from drf_spectacular.utils import extend_schema
@@ -24,20 +25,31 @@ from rest_framework import (
     generics,
     mixins,
     permissions,
+    status,
     viewsets,
 )
+from rest_framework.exceptions import (
+    PermissionDenied,
+    ValidationError,
+)
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 # wger
 from wger.gym.acting import is_privileged
 from wger.gym.api.serializers import (
+    AccountDeleteSerializer,
     ClientGoalSerializer,
+    ConsentSerializer,
     GymMemberSerializer,
     TrainerClientSerializer,
 )
 from wger.gym.models import (
+    ClientConsent,
     ClientGoal,
     TrainerClient,
 )
+from wger.gym.models.client_consent import required_consent_version
 
 
 def is_manager(user) -> bool:
@@ -171,3 +183,68 @@ class GymMemberViewSet(viewsets.ReadOnlyModelViewSet):
         if user.has_perm('gym.manage_gyms'):
             return qs.filter(userprofile__gym__isnull=False)
         return qs.filter(userprofile__gym=user.userprofile.gym)
+
+
+def deny_acting(request) -> None:
+    """Things only the account holder may do, never a trainer acting for them"""
+    if getattr(request, 'acting_trainer', None) is not None:
+        raise PermissionDenied('Only the account holder can do this')
+
+
+@extend_schema(summary='Consent to the processing of health data')
+class ConsentView(APIView):
+    """
+    GET: the privacy terms version the server requires (null: none) and the
+    last one the user accepted. POST {version}: accept the required version.
+
+    Only the account holder, never through X-Act-As-User.
+    """
+
+    permission_classes = (permissions.IsAuthenticated,)
+    serializer_class = ConsentSerializer
+
+    def state(self, user):
+        last = ClientConsent.objects.filter(user=user).first()
+        return {
+            'required_version': required_consent_version(),
+            'accepted_version': last.version if last else None,
+            'accepted': last.accepted if last else None,
+        }
+
+    def get(self, request):
+        deny_acting(request)
+        return Response(ConsentSerializer(self.state(request.user)).data)
+
+    def post(self, request):
+        deny_acting(request)
+        data = ConsentSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        version = data.validated_data['version']
+        required = required_consent_version()
+        if required is not None and version != required:
+            raise ValidationError({'version': 'This is not the current version of the terms.'})
+        ClientConsent.objects.create(user=request.user, version=version)
+        body = ConsentSerializer(self.state(request.user)).data
+        return Response(body, status=status.HTTP_201_CREATED)
+
+
+@extend_schema(summary='Delete the own account and all its data')
+class AccountDeleteView(APIView):
+    """
+    POST {password}: delete the logged-in user and everything they own
+
+    The API counterpart of the web's account deletion, for the right to
+    erasure. Only the account holder, never through X-Act-As-User.
+    """
+
+    permission_classes = (permissions.IsAuthenticated,)
+    serializer_class = AccountDeleteSerializer
+
+    def post(self, request):
+        deny_acting(request)
+        data = AccountDeleteSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        if not request.user.check_password(data.validated_data['password']):
+            raise ValidationError({'password': _('Wrong password')})
+        request.user.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)

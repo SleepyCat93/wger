@@ -674,6 +674,10 @@ WGER_SETTINGS = {
     # With it, a barcode that is neither local nor in Open Food Facts is
     # looked up in USDA's branded foods.
     'USDA_API_KEY': None,
+    # Version of the privacy terms every user must accept before their data
+    # is used (e.g. '2026-12'). Trainers cannot act for clients who have not
+    # accepted it. Unset: nobody is asked.
+    'CONSENT_VERSION': None,
     'ALLOW_REGISTRATION': True,
     # Show the public feature page to signed-out visitors. When False, the
     # start page and the feature page go straight to the login form.
