@@ -117,7 +117,8 @@ class ClientGoalView(generics.RetrieveUpdateAPIView):
     """
     Steps and cardio goals, and whether the trainer uses macro goals
 
-    One row per user at this address (no id), created empty on first read.
+    One row per user at this address (no id). Reading a user without goals
+    returns empty ones without saving; the row is created on the first change.
     With X-Act-As-User it is the client's row.
     """
 
@@ -125,5 +126,8 @@ class ClientGoalView(generics.RetrieveUpdateAPIView):
     permission_classes = (ClientGoalPermission,)
 
     def get_object(self) -> ClientGoal:
-        goal, _ = ClientGoal.objects.get_or_create(user=self.request.user)
+        user = self.request.user
+        if self.request.method in permissions.SAFE_METHODS:
+            return ClientGoal.objects.filter(user=user).first() or ClientGoal(user=user)
+        goal, _ = ClientGoal.objects.get_or_create(user=user)
         return goal

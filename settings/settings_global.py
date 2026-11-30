@@ -667,6 +667,9 @@ WGER_SETTINGS = {
     'ALLOW_GUEST_USERS': True,
     # Let signed-in users add ingredients through the API (POST /api/v2/ingredient/).
     'ALLOW_USER_INGREDIENTS': False,
+    # Only a trainer acting as the client (or gym staff) may change the goals
+    # of a nutrition plan; clients cannot change their own.
+    'GOALS_SET_BY_TRAINER': False,
     'ALLOW_REGISTRATION': True,
     # Show the public feature page to signed-out visitors. When False, the
     # start page and the feature page go straight to the login form.

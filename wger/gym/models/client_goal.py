@@ -30,7 +30,8 @@ class ClientGoal(m.Model):
 
     Calorie and macro goals live on the client's nutrition plan. Steps and
     cardio have no place there, so they are kept here, one row per user.
-    use_macros tells clients whether their trainer works with macro goals.
+    use_macros tells whether the trainer works with macro goals; null until
+    the trainer decides, so clients can fall back on their plan's goals.
     """
 
     user = m.OneToOneField(
@@ -56,7 +57,9 @@ class ClientGoal(m.Model):
 
     use_macros = m.BooleanField(
         verbose_name=_('Use macro goals'),
-        default=False,
+        null=True,
+        blank=True,
+        default=None,
     )
 
     updated = m.DateTimeField(auto_now=True)

@@ -334,11 +334,42 @@ class NutritionPlanViewSet(viewsets.ModelViewSet):
 
         return NutritionPlan.objects.filter(user=self.request.user)
 
+    GOAL_FIELDS = ('goal_energy', 'goal_protein', 'goal_carbohydrates', 'goal_fat', 'goal_fiber')
+
+    def check_goals(self, serializer, plan=None):
+        """
+        With GOALS_SET_BY_TRAINER, refuse goal changes from the client
+
+        Goals may still be set by a trainer acting as the client, or by gym
+        staff on their own plans. Sending a goal unchanged is allowed, so
+        clients can keep saving the rest of the plan.
+        """
+        if not settings.WGER_SETTINGS['GOALS_SET_BY_TRAINER']:
+            return
+        # wger
+        from wger.gym.acting import is_privileged
+
+        if getattr(self.request, 'acting_trainer', None) is not None:
+            return
+        if is_privileged(self.request.user):
+            return
+        for field in self.GOAL_FIELDS:
+            if field not in serializer.validated_data:
+                continue
+            current = getattr(plan, field) if plan is not None else None
+            if serializer.validated_data[field] != current:
+                raise PermissionDenied('Your trainer sets the goals of your plan')
+
     def perform_create(self, serializer):
         """
         Set the owner
         """
+        self.check_goals(serializer)
         serializer.save(user=self.request.user)
+
+    def perform_update(self, serializer):
+        self.check_goals(serializer, serializer.instance)
+        serializer.save()
 
     @extend_schema(responses={200: NutritionalValuesSerializer})
     @action(detail=True)
