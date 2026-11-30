@@ -110,7 +110,7 @@ class FetchFromUsdaTestCase(WgerTestCase):
             self.assertEqual(call.kwargs['headers']['X-Api-Key'], 'secret-key')
             self.assertNotIn('secret-key', call.args[0])
             self.assertNotIn('api_key', call.kwargs.get('params') or {})
-        self.assertEqual(mock_get.call_args_list[0].kwargs['params']['query'], '00049000028911')
+        self.assertEqual(mock_get.call_args_list[0].kwargs['params']['query'], '49000028911')
         self.assertTrue(mock_get.call_args_list[1].args[0].endswith('/food/222'))
 
         # Found again: the saved one, without asking for the details again
@@ -123,10 +123,21 @@ class FetchFromUsdaTestCase(WgerTestCase):
 
     @patch('wger.nutrition.models.ingredient.requests.get')
     def test_only_an_exact_barcode_counts(self, mock_get: MagicMock):
-        mock_get.side_effect = [response(SEARCH)]
+        mock_get.side_effect = [response(SEARCH)] * 3
         with with_key():
             self.assertIsNone(Ingredient.fetch_ingredient_from_usda('4900002891'))
-        self.assertEqual(mock_get.call_count, 1)
+        # As typed, then padded to 14 and 13 digits
+        queries = [c.kwargs['params']['query'] for c in mock_get.call_args_list]
+        self.assertEqual(queries, ['4900002891', '00004900002891', '0004900002891'])
+
+    @patch('wger.nutrition.models.ingredient.requests.get')
+    def test_padded_form_found_after_the_plain_one(self, mock_get: MagicMock):
+        mock_get.side_effect = [response({'foods': []}), response(SEARCH), response(FOOD)]
+        with with_key():
+            ingredient = Ingredient.fetch_ingredient_from_usda('049000028911')
+        self.assertEqual(ingredient.code, '049000028911')
+        queries = [c.kwargs['params']['query'] for c in mock_get.call_args_list[:2]]
+        self.assertEqual(queries, ['049000028911', '00049000028911'])
 
     @patch('wger.nutrition.models.ingredient.requests.get')
     def test_errors_give_none(self, mock_get: MagicMock):

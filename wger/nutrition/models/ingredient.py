@@ -638,20 +638,24 @@ class Ingredient(AbstractLicenseModel, models.Model):
         wanted = code.lstrip('0')
         headers = {'User-Agent': wger_user_agent(), 'X-Api-Key': key}
         try:
-            response = requests.get(
-                f'{cls.USDA_API}/foods/search',
-                # USDA indexes the GTIN-14 form: a 12-digit UPC only matches
-                # with its leading zeros
-                params={'query': code.zfill(14), 'dataType': 'Branded', 'pageSize': 25},
-                headers=headers,
-                timeout=4,
-            )
-            response.raise_for_status()
-            foods = response.json().get('foods') or []
-            match = next(
-                (f for f in foods if str(f.get('gtinUpc') or '').lstrip('0') == wanted),
-                None,
-            )
+            # USDA keeps gtinUpc sometimes with 12 digits, sometimes padded to
+            # 13 or 14, and only finds the exact form: try each one in turn.
+            match = None
+            for query in dict.fromkeys([code, code.zfill(14), code.zfill(13)]):
+                response = requests.get(
+                    f'{cls.USDA_API}/foods/search',
+                    params={'query': query, 'dataType': 'Branded', 'pageSize': 25},
+                    headers=headers,
+                    timeout=4,
+                )
+                response.raise_for_status()
+                foods = response.json().get('foods') or []
+                match = next(
+                    (f for f in foods if str(f.get('gtinUpc') or '').lstrip('0') == wanted),
+                    None,
+                )
+                if match:
+                    break
             if not match:
                 logger.info('Product not found in USDA')
                 return None
