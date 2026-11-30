@@ -107,7 +107,7 @@ class IngredientFilterSet(filters.FilterSet):
         """
         'exact' search for the barcode.
 
-        It this is not known locally, try fetching the result from OFF
+        If it is not known locally, try fetching the result from OFF, then from USDA
         """
 
         if not value:
@@ -117,6 +117,8 @@ class IngredientFilterSet(filters.FilterSet):
         if not result.exists():
             logger.debug('barcode not found locally, trying to fetch ingredient from OFF')
             ingredient = Ingredient.fetch_ingredient_from_off(value)
+            if ingredient is None:
+                ingredient = Ingredient.fetch_ingredient_from_usda(value)
             if ingredient is not None:
                 result = queryset.filter(pk=ingredient.pk)
 

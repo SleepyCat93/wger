@@ -36,11 +36,13 @@ from django.utils.text import slugify
 from django.utils.translation import gettext
 
 # Third Party
+import requests
 from openfoodfacts import API
 from requests import (
     ConnectTimeout,
     HTTPError,
     ReadTimeout,
+    RequestException,
 )
 
 # wger
@@ -613,4 +615,64 @@ class Ingredient(AbstractLicenseModel, models.Model):
         ingredient.save()
         ingredient.update_or_create_serving_unit_from_off(ingredient_data)
         logger.info(f'Ingredient found and saved to local database: {ingredient.uuid}')
+        return ingredient
+
+    USDA_API = 'https://api.nal.usda.gov/fdc/v1'
+
+    @classmethod
+    def fetch_ingredient_from_usda(cls, code: str):
+        """
+        Searches USDA FoodData Central's branded foods by barcode (GTIN/UPC) and
+        creates a local ingredient from the result
+
+        Needs WGER_SETTINGS['USDA_API_KEY']; without it nothing is fetched. The
+        key goes in a header, so it never shows up in URLs or logs.
+        """
+        # wger
+        from wger.nutrition.extract_info.usda import extract_info_from_usda
+
+        key = settings.WGER_SETTINGS.get('USDA_API_KEY')
+        if not key or not code.isdigit():
+            return None
+
+        wanted = code.lstrip('0')
+        headers = {'User-Agent': wger_user_agent(), 'X-Api-Key': key}
+        try:
+            response = requests.get(
+                f'{cls.USDA_API}/foods/search',
+                params={'query': code, 'dataType': 'Branded', 'pageSize': 25},
+                headers=headers,
+                timeout=4,
+            )
+            response.raise_for_status()
+            foods = response.json().get('foods') or []
+            match = next(
+                (f for f in foods if str(f.get('gtinUpc') or '').lstrip('0') == wanted),
+                None,
+            )
+            if not match:
+                logger.info('Product not found in USDA')
+                return None
+
+            remote_id = str(match['fdcId'])
+            usda = cls.objects.filter(source_name=Source.USDA.value)
+            existing = usda.filter(remote_id=remote_id).first()
+            if existing:
+                if not existing.code:
+                    existing.code = code
+                    existing.save()
+                return existing
+
+            response = requests.get(f'{cls.USDA_API}/food/{remote_id}', headers=headers, timeout=4)
+            response.raise_for_status()
+            ingredient_data = extract_info_from_usda(response.json(), load_language('en').pk)
+        except (RequestException, ValueError, KeyError, TypeError) as e:
+            # The message of a requests error has no key: it is in a header
+            logger.info(f'Could not fetch {code} from USDA: {type(e).__name__}')
+            return None
+
+        ingredient_data.code = code
+        ingredient = cls(**ingredient_data.dict())
+        ingredient.save()
+        logger.info(f'Ingredient found in USDA and saved to local database: {ingredient.uuid}')
         return ingredient

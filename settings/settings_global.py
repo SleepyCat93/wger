@@ -670,6 +670,10 @@ WGER_SETTINGS = {
     # Only a trainer acting as the client (or gym staff) may change the goals
     # of a nutrition plan; clients cannot change their own.
     'GOALS_SET_BY_TRAINER': False,
+    # Key for USDA FoodData Central (https://fdc.nal.usda.gov/api-key-signup).
+    # With it, a barcode that is neither local nor in Open Food Facts is
+    # looked up in USDA's branded foods.
+    'USDA_API_KEY': None,
     'ALLOW_REGISTRATION': True,
     # Show the public feature page to signed-out visitors. When False, the
     # start page and the feature page go straight to the login form.
