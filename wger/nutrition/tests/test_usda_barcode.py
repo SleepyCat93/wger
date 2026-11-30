@@ -110,6 +110,7 @@ class FetchFromUsdaTestCase(WgerTestCase):
             self.assertEqual(call.kwargs['headers']['X-Api-Key'], 'secret-key')
             self.assertNotIn('secret-key', call.args[0])
             self.assertNotIn('api_key', call.kwargs.get('params') or {})
+        self.assertEqual(mock_get.call_args_list[0].kwargs['params']['query'], '00049000028911')
         self.assertTrue(mock_get.call_args_list[1].args[0].endswith('/food/222'))
 
         # Found again: the saved one, without asking for the details again

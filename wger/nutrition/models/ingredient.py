@@ -640,7 +640,9 @@ class Ingredient(AbstractLicenseModel, models.Model):
         try:
             response = requests.get(
                 f'{cls.USDA_API}/foods/search',
-                params={'query': code, 'dataType': 'Branded', 'pageSize': 25},
+                # USDA indexes the GTIN-14 form: a 12-digit UPC only matches
+                # with its leading zeros
+                params={'query': code.zfill(14), 'dataType': 'Branded', 'pageSize': 25},
                 headers=headers,
                 timeout=4,
             )
