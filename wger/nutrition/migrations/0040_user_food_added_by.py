@@ -5,52 +5,9 @@ from django.conf import settings
 from django.db import migrations, models
 
 
-def fill_libraries(apps, schema_editor):
-    """
-    Put what everyone already logged or planned in their library, then share
-    the libraries along trainer assignments (see wger.nutrition.user_food_sharing)
-    """
-    UserFood = apps.get_model('nutrition', 'UserFood')
-    LogItem = apps.get_model('nutrition', 'LogItem')
-    MealItem = apps.get_model('nutrition', 'MealItem')
-    TrainerClient = apps.get_model('gym', 'TrainerClient')
-
-    used = set(LogItem.objects.values_list('plan__user_id', 'ingredient_id'))
-    used |= set(MealItem.objects.values_list('meal__plan__user_id', 'ingredient_id'))
-    UserFood.objects.bulk_create(
-        [UserFood(user_id=u, ingredient_id=i, origin='logged') for u, i in used],
-        batch_size=1000,
-        ignore_conflicts=True,
-    )
-
-    for pair in TrainerClient.objects.all():
-        copies = [
-            UserFood(
-                user_id=pair.trainer_id,
-                ingredient_id=f.ingredient_id,
-                origin=f.origin,
-                added_by_id=pair.client_id,
-            )
-            for f in UserFood.objects.filter(user_id=pair.client_id, added_by=None)
-        ]
-        copies += [
-            UserFood(
-                user_id=pair.client_id,
-                ingredient_id=f.ingredient_id,
-                origin=f.origin,
-                added_by_id=pair.trainer_id,
-            )
-            for f in UserFood.objects.filter(
-                user_id=pair.trainer_id, added_by=None, origin__in=('created', 'scanned')
-            )
-        ]
-        UserFood.objects.bulk_create(copies, batch_size=1000, ignore_conflicts=True)
-
-
 class Migration(migrations.Migration):
     dependencies = [
         ('nutrition', '0039_user_food'),
-        ('gym', '0012_client_consent'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
@@ -68,5 +25,4 @@ class Migration(migrations.Migration):
                 verbose_name='Added by',
             ),
         ),
-        migrations.RunPython(fill_libraries, migrations.RunPython.noop),
     ]

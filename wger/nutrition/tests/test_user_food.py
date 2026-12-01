@@ -199,7 +199,7 @@ class UserFoodSharingTestCase(WgerTestCase):
         LogItem.objects.create(plan=plan, ingredient=self.first, amount=100)
         UserFood.objects.all().delete()
         fill = importlib.import_module(
-            'wger.nutrition.migrations.0040_user_food_added_by'
+            'wger.nutrition.migrations.0041_fill_user_food'
         ).fill_libraries
         fill(django_apps, None)
         fill(django_apps, None)  # Running it again changes nothing
