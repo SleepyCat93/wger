@@ -29,6 +29,11 @@ class UserFood(m.Model):
     Ingredients are shared by everyone on the server; this is the user's list
     of the ones they created, scanned or logged, so they find them again.
     Removing a food from the library never deletes the ingredient.
+
+    Foods are also shared along trainer assignments (see
+    wger.nutrition.user_food_sharing): a trainer gets the foods of their
+    clients, and clients get the foods their trainer created or scanned.
+    Those copies name the user they came from in added_by.
     """
 
     CREATED = 'created'
@@ -46,6 +51,15 @@ class UserFood(m.Model):
     )
     origin = m.CharField(verbose_name=_('Origin'), max_length=10, choices=ORIGINS, default=LOGGED)
     added = m.DateTimeField(verbose_name=_('Added'), auto_now_add=True)
+    added_by = m.ForeignKey(
+        User,
+        verbose_name=_('Added by'),
+        help_text=_('The client or trainer this food came from; empty for your own'),
+        on_delete=m.CASCADE,
+        null=True,
+        blank=True,
+        related_name='+',
+    )
 
     class Meta:
         ordering = ('ingredient__name',)

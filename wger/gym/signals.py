@@ -25,6 +25,7 @@ from django.dispatch import receiver
 from wger.gym.models import (
     Gym,
     GymConfig,
+    TrainerClient,
     UserDocument,
 )
 
@@ -49,3 +50,18 @@ def delete_user_document_on_delete(sender, instance, **kwargs):
     """
 
     instance.document.delete(save=False)
+
+
+@receiver(post_save, sender=TrainerClient)
+def share_food_libraries(sender, instance, created, **kwargs):
+    """
+    A newly assigned trainer and client get each other's foods
+    """
+    if not created or kwargs['raw']:
+        return
+
+    # Imported here: the nutrition app is loaded after this one
+    # wger
+    from wger.nutrition.user_food_sharing import share_between
+
+    share_between(instance.trainer, instance.client)

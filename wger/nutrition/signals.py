@@ -29,6 +29,7 @@ from wger.nutrition.models import (
     Meal,
     MealItem,
     NutritionPlan,
+    UserFood,
 )
 from wger.utils.cache import cache_mapper
 
@@ -75,3 +76,37 @@ def auto_delete_file_on_delete(sender, instance: Image, **kwargs):
 
 
 post_delete.connect(auto_delete_file_on_delete, sender=Image)
+
+
+def remember_used_ingredient(sender, instance: MealItem | LogItem, raw: bool = False, **kwargs):
+    """
+    Ingredients logged or put in a plan go to the owner's food library
+    """
+    if raw or not kwargs.get('created'):
+        return
+
+    # Imported here: the sharing module needs the gym app, loaded after this one
+    # wger
+    from wger.nutrition.user_food_sharing import remember
+
+    remember(instance.get_owner_object().user_id, instance.ingredient_id)
+
+
+post_save.connect(remember_used_ingredient, sender=MealItem)
+post_save.connect(remember_used_ingredient, sender=LogItem)
+
+
+def share_new_food(sender, instance: UserFood, created: bool, raw: bool = False, **kwargs):
+    """
+    New foods go on to the user's trainers and clients
+    """
+    if raw or not created:
+        return
+
+    # wger
+    from wger.nutrition.user_food_sharing import share_food
+
+    share_food(instance)
+
+
+post_save.connect(share_new_food, sender=UserFood)

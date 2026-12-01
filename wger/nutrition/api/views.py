@@ -75,6 +75,7 @@ from wger.nutrition.models import (
     NutritionPlan,
     UserFood,
 )
+from wger.nutrition.user_food_sharing import share_food
 from wger.utils.language import load_language
 from wger.utils.pagination import (
     IngredientCursorPagination,
@@ -574,7 +575,8 @@ class UserFoodViewSet(
     POST {ingredient, origin} adds a food; adding one that is already there
     returns it (200), upgraded to "created" or "scanned" when that is the new
     origin. DELETE removes it from the library, never the ingredient.
-    ?search= filters by name, ?origin= by origin.
+    ?search= filters by name, ?origin= by origin, ?shared=true|false keeps
+    only the foods that came from a trainer or client, or only your own.
     """
 
     serializer_class = UserFoodSerializer
@@ -587,13 +589,18 @@ class UserFoodViewSet(
 
         qs = (
             UserFood.objects.filter(user=self.request.user)
-            .select_related('ingredient__language', 'ingredient__license', 'ingredient__image')
+            .select_related(
+                'added_by', 'ingredient__language', 'ingredient__license', 'ingredient__image'
+            )
             .prefetch_related('ingredient__ingredientweightunit_set')
             .order_by('ingredient__name')
         )
         term = self.request.query_params.get('search', '').strip()
         if term:
             qs = qs.filter(ingredient__name__icontains=term)
+        shared = self.request.query_params.get('shared')
+        if shared in ('true', 'false'):
+            qs = qs.filter(added_by__isnull=shared == 'false')
         return qs
 
     def create(self, request, *args, **kwargs):
@@ -605,9 +612,14 @@ class UserFoodViewSet(
         food, created = UserFood.objects.get_or_create(
             user=request.user, ingredient=ingredient, defaults={'origin': origin}
         )
-        if not created and origin != UserFood.LOGGED and food.origin == UserFood.LOGGED:
+        # Created or scanned by the user now: it becomes their own find, even
+        # if it first came from a trainer or client, and is passed on as such
+        own_find = origin != UserFood.LOGGED
+        if not created and own_find and (food.origin == UserFood.LOGGED or food.added_by_id):
             food.origin = origin
-            food.save(update_fields=['origin'])
+            food.added_by = None
+            food.save(update_fields=['origin', 'added_by'])
+            share_food(food)
 
         data = self.get_serializer(food).data
         return Response(data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)

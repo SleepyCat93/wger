@@ -454,10 +454,28 @@ class UserFoodSerializer(serializers.ModelSerializer):
     """
 
     ingredient_info = IngredientInfoSerializer(source='ingredient', read_only=True)
+    added_by_name = serializers.SerializerMethodField()
 
     class Meta:
         model = UserFood
-        fields = ('id', 'ingredient', 'origin', 'added', 'ingredient_info')
-        read_only_fields = ('added',)
+        fields = (
+            'id',
+            'ingredient',
+            'origin',
+            'added',
+            'added_by',
+            'added_by_name',
+            'ingredient_info',
+        )
+        read_only_fields = ('added', 'added_by')
         # Adding a food twice is handled by the view, not refused
         validators = []
+
+    def get_added_by_name(self, obj: UserFood) -> str | None:
+        """
+        The full name of the client or trainer the food came from
+        """
+        user = obj.added_by
+        if user is None:
+            return None
+        return user.get_full_name() or user.username
