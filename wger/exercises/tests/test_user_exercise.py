@@ -90,6 +90,16 @@ class UserExerciseTestCase(WgerTestCase):
             all(r['exercise_info']['category']['id'] == first.category_id for r in by_category)
         )
 
+    def test_listed_alphabetically_and_search_does_not_repeat(self):
+        user = User.objects.get(username='test')
+        for exercise in Exercise.objects.order_by('-pk')[:4]:
+            UserExercise.objects.create(user=user, exercise=exercise)
+        rows = api_as('test').get(URL).data['results']
+        names = [min(t['name'] for t in r['exercise_info']['translations']).lower() for r in rows]
+        self.assertEqual(names, sorted(names))
+        found = api_as('test').get(URL, {'search': 'a'}).data['results']
+        self.assertEqual(len(found), len({r['id'] for r in found}))
+
     def test_each_user_sees_only_their_library(self):
         UserExercise.objects.create(
             user=User.objects.get(username='test'), exercise=Exercise.objects.first()

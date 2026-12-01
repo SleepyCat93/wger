@@ -179,12 +179,28 @@ def run():
             report['omitido Health Connect'] += 1
             continue
         key = norm(x['name'])
+        prim = [MUSCLE.get(m.lower(), m.lower()) for m in lst(x.get('primary_muscles'))]
+        sec = [MUSCLE.get(m.lower(), m.lower()) for m in lst(x.get('secondary_muscles'))]
+        equipment = [
+            {'bodyweight': 'none (bodyweight exercise)', 'pull-up bar': 'Pull-up bar'}.get(
+                e.lower()
+            )
+            for e in lst(x.get('equipment'))
+        ]
         if key in by_name:
             ex = by_name[key]
             report['ya existía (enlazado)'] += 1
+            # Solo rellena lo que falta: nunca cambia músculos o material ya puestos
+            if not ex.muscles.exists() and any(m in mus for m in prim):
+                ex.muscles.set([mus[m] for m in dict.fromkeys(prim) if m in mus])
+                ex.muscles_secondary.set(
+                    [mus[m] for m in dict.fromkeys(sec) if m in mus and m not in prim]
+                )
+                report['músculos completados'] += 1
+            if not ex.equipment.exists() and any(e in eq for e in equipment):
+                ex.equipment.set([eq[e] for e in equipment if e in eq])
+                report['material completado'] += 1
         else:
-            prim = [MUSCLE.get(m.lower(), m.lower()) for m in lst(x.get('primary_muscles'))]
-            sec = [MUSCLE.get(m.lower(), m.lower()) for m in lst(x.get('secondary_muscles'))]
             category, why = category_for(x, prim)
             if why in ('nombre', 'SIN PISTAS'):
                 guessed.append((x['name'], category.name, why))
@@ -195,12 +211,6 @@ def run():
             ex.muscles_secondary.set(
                 [mus[m] for m in dict.fromkeys(sec) if m in mus and m not in prim]
             )
-            equipment = [
-                {'bodyweight': 'none (bodyweight exercise)', 'pull-up bar': 'Pull-up bar'}.get(
-                    e.lower()
-                )
-                for e in lst(x.get('equipment'))
-            ]
             ex.equipment.set([eq[e] for e in equipment if e in eq])
             # De otros dueños solo el nombre
             text = (
@@ -324,14 +334,31 @@ def run():
             RestConfig.objects.create(slot_entry=e, iteration=1, value=s.get('rest_time'))
         report['series importadas'] += n
 
-    def routine(name, start, end):
+    taken = Counter()  # dos presets con el mismo nombre: el segundo lleva « 2»
+
+    def routine(name, start, end, template=False):
         name = name.strip()[:25]
-        if Routine.objects.filter(user=coach, name=name, description__contains=MARK).exists():
+        taken[name] += 1
+        if taken[name] > 1:
+            name = f'{name[:22]} {taken[name]}'
+        old = Routine.objects.filter(user=coach, name=name, description__contains=MARK).first()
+        if old:
             report['rutina ya importada (omitida)'] += 1
+            if template and not old.is_template:
+                # Plantillas: no cuentan como rutina en curso del entrenador
+                old.is_template = True
+                old.save(update_fields=['is_template'])
+                report['rutina pasada a plantilla'] += 1
             return None
         report['rutinas creadas'] += 1
         return Routine.objects.create(
-            user=coach, name=name, description=MARK, start=start, end=end, fit_in_week=True
+            user=coach,
+            name=name,
+            description=MARK,
+            start=start,
+            end=end,
+            fit_in_week=True,
+            is_template=template,
         )
 
     today = datetime.date.today()
@@ -398,8 +425,9 @@ def run():
                 if x.get('id'):
                     in_plans.add(x['id'])
                 slot_order = fill_day(d, x, slot_order)
-    for p in presets:  # cada preset también como rutina de un día, para asignarlo suelto
-        r = routine(p['name'], monday, monday + datetime.timedelta(weeks=8))
+    taken.clear()  # los nombres del plan y de las plantillas no compiten
+    for p in presets:  # cada preset también como plantilla de un día, para asignarlo suelto
+        r = routine(p['name'], monday, monday + datetime.timedelta(weeks=8), template=True)
         if r:
             d = Day.objects.create(routine=r, order=1, name=p['name'].strip()[:20], is_rest=False)
             fill_day(d, p)

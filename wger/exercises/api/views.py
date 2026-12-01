@@ -19,7 +19,11 @@ from uuid import UUID
 # Django
 from django.conf import settings
 from django.core.cache import cache
-from django.db.models import Prefetch
+from django.db.models import (
+    Min,
+    Prefetch,
+)
+from django.db.models.functions import Lower
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import cache_page
 
@@ -607,11 +611,14 @@ class UserExerciseViewSet(
                 'exercise__translations',
                 'exercise__exerciseimage_set',
             )
-            .order_by('-added', 'id')
+            # Alphabetical, like a book index; Min() picks one name when there are several
+            .annotate(sort_name=Lower(Min('exercise__translations__name')))
+            .order_by('sort_name', 'id')
         )
         term = self.request.query_params.get('search', '').strip()
         if term:
-            qs = qs.filter(exercise__translations__name__icontains=term).distinct()
+            names = Translation.objects.filter(name__icontains=term).values('exercise_id')
+            qs = qs.filter(exercise_id__in=names)
         category = self.request.query_params.get('category')
         if category and category.isdigit():
             qs = qs.filter(exercise__category_id=int(category))
