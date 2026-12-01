@@ -107,6 +107,21 @@ def share_with_clients(item: UserExercise, client_ids) -> list[int]:
     return shared_with(item)
 
 
+def give_routine_exercises(exercise_ids, client: User, trainer: User):
+    """
+    A trainer handing a routine to a client: its exercises reach the client's
+    library as coming from the trainer. Exercises the client already has stay
+    as they are.
+    """
+    UserExercise.objects.bulk_create(
+        [
+            UserExercise(user=client, exercise_id=pk, origin=UserExercise.USED, added_by=trainer)
+            for pk in set(exercise_ids)
+        ],
+        ignore_conflicts=True,
+    )
+
+
 def remember(user_id: int, exercise_id: int, origin: str = UserExercise.USED) -> UserExercise:
     """
     Add an exercise the user put in a routine or logged to their library

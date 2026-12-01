@@ -33,6 +33,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 # wger
+from wger.exercises.user_exercise_sharing import give_routine_exercises
 from wger.manager.api.consts import BASE_CONFIG_FILTER_FIELDS
 from wger.manager.api.filtersets import (
     WorkoutLogFilterSet,
@@ -173,8 +174,15 @@ class RoutineViewSet(viewsets.ModelViewSet):
         name = str(request.data.get('name') or '').strip()[:25] or None
 
         created, refused = [], []
+        exercise_ids = list(
+            SlotEntry.objects.filter(slot__day__routine=routine).values_list(
+                'exercise_id', flat=True
+            )
+        )
         for client in User.objects.filter(pk__in=clients):
             if can_act_for(request.user, client) and ClientConsent.has_current(client):
+                # Before the copy, so its signal finds them and keeps who gave them
+                give_routine_exercises(exercise_ids, client, request.user)
                 copy = copy_routine(routine, client, start=start, end=end, name=name)
                 created.append({'client': client.pk, 'routine': copy.pk})
             else:

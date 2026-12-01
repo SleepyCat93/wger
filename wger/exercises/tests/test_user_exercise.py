@@ -251,6 +251,12 @@ class AssignRoutineTestCase(WgerTestCase):
             SlotEntry.objects.filter(slot__day__routine=self.routine).count(),
         )
         self.assertEqual(response.data['refused'], [])
+        # The routine's exercises reach the client's library as given by the trainer
+        given = UserExercise.objects.filter(user=self.client_user, added_by=self.trainer)
+        ids = set(
+            SlotEntry.objects.filter(slot__day__routine=copy).values_list('exercise_id', flat=True)
+        )
+        self.assertEqual(set(given.values_list('exercise_id', flat=True)), ids)
 
     def test_clients_of_others_are_refused(self):
         stranger = User.objects.get(username='test')
