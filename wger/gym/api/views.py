@@ -15,7 +15,11 @@
 #  along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 # Django
-from django.contrib.auth.models import User
+from django.contrib.auth.models import (
+    Group,
+    User,
+)
+from django.db import transaction
 from django.db.models import Q
 from django.utils.translation import gettext as _
 
@@ -28,6 +32,7 @@ from rest_framework import (
     status,
     viewsets,
 )
+from rest_framework.decorators import action
 from rest_framework.exceptions import (
     PermissionDenied,
     ValidationError,
@@ -41,15 +46,24 @@ from wger.gym.api.serializers import (
     AccountDeleteSerializer,
     ClientGoalSerializer,
     ConsentSerializer,
+    GymMemberCreateSerializer,
     GymMemberSerializer,
     TrainerClientSerializer,
+)
+from wger.gym.helpers import (
+    may_change_activation,
+    outranks,
 )
 from wger.gym.models import (
     ClientConsent,
     ClientGoal,
+    Gym,
+    GymAdminConfig,
+    GymUserConfig,
     TrainerClient,
 )
 from wger.gym.models.client_consent import required_consent_version
+from wger.utils.helpers import password_generator
 
 
 def is_manager(user) -> bool:
@@ -167,6 +181,13 @@ class GymMemberViewSet(viewsets.ReadOnlyModelViewSet):
 
     General managers (manage_gyms) get every gym. Used to assign clients to
     trainers (see trainer-client).
+
+    POST {username, first_name, last_name, email, role: member|trainer,
+    gym (general managers only), trainer (optional)} creates an account in
+    the gym with a random password, returned once as "password".
+    POST /{id}/reset-password/ gives it a new random password, and
+    POST /{id}/active/ {is_active} switches it off or on. Never one's own
+    account, and only accounts the manager outranks.
     """
 
     serializer_class = GymMemberSerializer
@@ -183,6 +204,73 @@ class GymMemberViewSet(viewsets.ReadOnlyModelViewSet):
         if user.has_perm('gym.manage_gyms'):
             return qs.filter(userprofile__gym__isnull=False)
         return qs.filter(userprofile__gym=user.userprofile.gym)
+
+    @extend_schema(request=GymMemberCreateSerializer)
+    def create(self, request):
+        data = GymMemberCreateSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        v = data.validated_data
+        manager = request.user
+
+        if manager.has_perm('gym.manage_gyms') and v['gym']:
+            gym = Gym.objects.filter(pk=v['gym']).first()
+        else:
+            gym = manager.userprofile.gym
+        if gym is None:
+            raise ValidationError({'gym': ['No gym to add the account to.']})
+
+        trainer = None
+        if v['trainer'] is not None:
+            trainer = User.objects.filter(pk=v['trainer'], userprofile__gym=gym).first()
+            if trainer is None or not trainer.has_perm('gym.gym_trainer') or v['role'] != 'member':
+                raise ValidationError({'trainer': ['Not a trainer of this gym.']})
+
+        password = password_generator()
+        with transaction.atomic():
+            user = User.objects.create_user(v['username'], v['email'], password)
+            user.first_name = v['first_name']
+            user.last_name = v['last_name']
+            user.save()
+            user.userprofile.gym = gym
+            user.userprofile.save()
+            if v['role'] == 'trainer':
+                user.groups.add(Group.objects.get(name='gym_trainer'))
+                config = GymAdminConfig(user=user, gym=gym)
+            else:
+                user.groups.add(Group.objects.get(name='gym_member'))
+                config = GymUserConfig(user=user, gym=gym)
+            config.save()
+            if trainer is not None:
+                TrainerClient.objects.create(trainer=trainer, client=user)
+
+        body = dict(GymMemberSerializer(user).data, password=password)
+        return Response(body, status=status.HTTP_201_CREATED)
+
+    def _target(self, request):
+        target = self.get_object()
+        if target == request.user or not outranks(request.user, target):
+            raise PermissionDenied('You cannot change this account.')
+        return target
+
+    @action(detail=True, methods=['post'], url_path='reset-password')
+    def reset_password(self, request, pk=None):
+        target = self._target(request)
+        password = password_generator()
+        target.set_password(password)
+        target.save(update_fields=['password'])
+        return Response({'id': target.pk, 'password': password})
+
+    @action(detail=True, methods=['post'])
+    def active(self, request, pk=None):
+        target = self.get_object()
+        if target == request.user or not may_change_activation(request.user, target):
+            raise PermissionDenied('You cannot change this account.')
+        value = request.data.get('is_active')
+        if not isinstance(value, bool):
+            raise ValidationError({'is_active': ['true or false']})
+        target.is_active = value
+        target.save(update_fields=['is_active'])
+        return Response(GymMemberSerializer(target).data)
 
 
 def deny_acting(request) -> None:

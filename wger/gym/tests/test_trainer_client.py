@@ -282,3 +282,83 @@ class GymMemberApiTestCase(WgerTestCase):
         TrainerClient.objects.create(trainer=trainer, client=client)
         api = api_as('trainer1', act_as=client)
         self.assertEqual(api.get(self.url).status_code, status.HTTP_403_FORBIDDEN)
+
+
+class GymMemberAccountsTestCase(WgerTestCase):
+    """
+    Managers create accounts, reset passwords and switch accounts off
+    """
+
+    url = '/api/v2/gym-member/'
+
+    def test_manager_creates_a_client_with_a_trainer(self):
+        manager = User.objects.get(username='manager1')
+        trainer = User.objects.get(username='trainer1')
+        response = api_as('manager1').post(
+            self.url,
+            {'username': 'nueva', 'first_name': 'Ana', 'role': 'member', 'trainer': trainer.pk},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(response.data['password'])
+        user = User.objects.get(username='nueva')
+        self.assertEqual(user.userprofile.gym_id, manager.userprofile.gym_id)
+        self.assertTrue(user.check_password(response.data['password']))
+        self.assertTrue(user.groups.filter(name='gym_member').exists())
+        self.assertTrue(TrainerClient.objects.filter(trainer=trainer, client=user).exists())
+        self.assertTrue(response.data['can_be_client'])
+
+    def test_manager_creates_a_trainer(self):
+        response = api_as('manager1').post(
+            self.url, {'username': 'coach2', 'role': 'trainer'}, format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(response.data['is_trainer'])
+
+    def test_refuses_taken_names_and_foreign_trainers(self):
+        api = api_as('manager1')
+        taken = api.post(self.url, {'username': 'MEMBER1'}, format='json')
+        self.assertEqual(taken.status_code, status.HTTP_400_BAD_REQUEST)
+        member = User.objects.get(username='member1')
+        not_trainer = api.post(self.url, {'username': 'x1', 'trainer': member.pk}, format='json')
+        self.assertEqual(not_trainer.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(User.objects.filter(username='x1').exists())
+
+    def test_trainers_and_members_cannot_create(self):
+        for name in ('trainer1', 'member1'):
+            response = api_as(name).post(self.url, {'username': f'by-{name}'}, format='json')
+            self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_reset_password_of_a_member(self):
+        member = User.objects.get(username='member1')
+        response = api_as('manager1').post(f'{self.url}{member.pk}/reset-password/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        member.refresh_from_db()
+        self.assertTrue(member.check_password(response.data['password']))
+
+    def test_no_reset_of_a_trainer_or_oneself(self):
+        api = api_as('manager1')
+        for name in ('trainer1', 'manager1'):
+            target = User.objects.get(username=name)
+            response = api.post(f'{self.url}{target.pk}/reset-password/')
+            self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_no_reset_in_another_gym(self):
+        other = User.objects.get(username='member6')
+        response = api_as('manager1').post(f'{self.url}{other.pk}/reset-password/')
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_switch_an_account_off_and_on(self):
+        member = User.objects.get(username='member1')
+        api = api_as('manager1')
+        off = api.post(f'{self.url}{member.pk}/active/', {'is_active': False}, format='json')
+        self.assertEqual(off.status_code, status.HTTP_200_OK)
+        self.assertFalse(User.objects.get(pk=member.pk).is_active)
+        api.post(f'{self.url}{member.pk}/active/', {'is_active': True}, format='json')
+        self.assertTrue(User.objects.get(pk=member.pk).is_active)
+        own = api.post(
+            f'{self.url}{User.objects.get(username="manager1").pk}/active/',
+            {'is_active': False},
+            format='json',
+        )
+        self.assertEqual(own.status_code, status.HTTP_403_FORBIDDEN)

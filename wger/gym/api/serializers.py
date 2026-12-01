@@ -118,6 +118,30 @@ class GymMemberSerializer(serializers.ModelSerializer):
         return user.is_active and not is_privileged(user)
 
 
+class GymMemberCreateSerializer(serializers.Serializer):
+    """
+    A new account in the manager's gym; the server makes the password
+    """
+
+    username = serializers.RegexField(r'^[\w.@+-]+$', max_length=150)
+    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default='')
+    last_name = serializers.CharField(max_length=150, required=False, allow_blank=True, default='')
+    email = serializers.EmailField(required=False, allow_blank=True, default='')
+    role = serializers.ChoiceField(choices=('member', 'trainer'), default='member')
+    gym = serializers.IntegerField(required=False, allow_null=True, default=None)
+    trainer = serializers.IntegerField(required=False, allow_null=True, default=None)
+
+    def validate_username(self, value):
+        if User.objects.filter(username__iexact=value).exists():
+            raise serializers.ValidationError('This username is already taken.')
+        return value
+
+    def validate_email(self, value):
+        if value and User.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError('This email is already in use.')
+        return value
+
+
 class ConsentSerializer(serializers.Serializer):
     """
     The privacy terms version the server asks for and the one the user accepted
