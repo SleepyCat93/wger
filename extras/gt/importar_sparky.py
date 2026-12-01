@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """
 Importa en wger-dev (PRUEBAS) los ejercicios y rutinas exportados de SparkyFitness.
 
@@ -47,7 +48,7 @@ LUIS = os.environ[
     'SPARKY_OWNER'
 ]  # nombre del dueño en el JSON cuyas rutinas y descripciones entran
 DRY_RUN = os.environ.get('DRY_RUN', '1') != '0'  # por defecto solo informa
-SRC = '/tmp/sparky'
+SRC = os.environ.get('SRC', '/tmp/sparky')
 MARK = '[importado de SparkyFitness]'
 
 coach = User.objects.get(username=COACH)
@@ -139,8 +140,13 @@ def clean(name):
     return re.sub(r'\s+', ' ', n).strip()
 
 
+NAME_MAX = (
+    200  # largo del nombre en wger; el mismo corte para crear y para buscar, así no se duplica
+)
+
+
 def norm(name):
-    return clean(name).lower()
+    return clean(name)[:NAME_MAX].lower()
 
 
 def category_for(x, muscles):
@@ -212,7 +218,7 @@ def run():
                 text = (text + '\n' if text else '') + f'Máquina: {machine}'
             Translation.objects.create(
                 exercise=ex,
-                name=clean(x['name'])[:40],
+                name=clean(x['name'])[:NAME_MAX],
                 description=text or '',
                 language=es if SPANISH.search(x['name']) else en,
                 license_id=2,
@@ -238,7 +244,7 @@ def run():
         if p['owner'] == LUIS
     ]
 
-    def fill_day(day, preset):
+    def fill_day(day, preset, slot_order=1):
         groups = defaultdict(list)
         order = []
         for pe in sorted(preset['exercises'], key=lambda e: e['sort_order']):
@@ -246,7 +252,6 @@ def run():
             if k not in groups:
                 order.append(k)
             groups[k].append(pe)
-        slot_order = 1
         for k in order:
             members = groups[k]
             if (
@@ -255,18 +260,21 @@ def run():
                 slot = Slot.objects.create(day=day, order=slot_order)
                 slot_order += 1
                 for i, pe in enumerate(members, 1):
-                    work = [s for s in pe['sets'] if s['set_type'] != 'Warm-up'] or pe['sets']
+                    if not pe.get('sets'):
+                        report['ejercicio sin series (omitido)'] += 1
+                        continue
+                    work = [s for s in pe['sets'] if s.get('set_type') != 'Warm-up'] or pe['sets']
                     add_entry(slot, i, pe, work[0], len(work), None)
                 continue
             pe = members[0]
             runs = []
-            for s in sorted(pe['sets'], key=lambda s: s['set_number']):
+            for s in sorted(pe['sets'], key=lambda s: s.get('set_number') or 0):
                 sig = (
-                    s['set_type'] == 'Warm-up',
-                    s['reps'],
-                    s['weight'],
-                    s['duration'],
-                    s['rest_time'],
+                    s.get('set_type') == 'Warm-up',
+                    s.get('reps'),
+                    s.get('weight'),
+                    s.get('duration'),
+                    s.get('rest_time'),
                 )
                 if runs and runs[-1][0] == sig:
                     runs[-1][1].append(s)
@@ -284,18 +292,19 @@ def run():
                     'Calentamiento'
                     if sig[0]
                     else (
-                        sets[0]['set_type']
-                        if sets[0]['set_type'] not in ('Working Set', 'normal')
+                        sets[0].get('set_type')
+                        if sets[0].get('set_type') not in ('Working Set', 'normal')
                         else None
                     ),
                 )
+        return slot_order
 
     def add_entry(slot, order, pe, s, n, comment):
         ex = mapping.get(pe['exercise_id'])
         if ex is None:
             report['ejercicio de preset sin pareja (omitido)'] += 1
             return
-        timed = not s['reps'] and s['duration']
+        timed = not s.get('reps') and s.get('duration')
         notes = ' · '.join(filter(None, [comment, s.get('notes')]))
         e = SlotEntry.objects.create(
             slot=slot,
@@ -306,13 +315,13 @@ def run():
             weight_unit_id=1,
         )
         SetsConfig.objects.create(slot_entry=e, iteration=1, value=n)
-        reps = s['duration'] if timed else s['reps']
+        reps = s.get('duration') if timed else s.get('reps')
         if reps:
             RepetitionsConfig.objects.create(slot_entry=e, iteration=1, value=reps)
-        if s['weight']:
-            WeightConfig.objects.create(slot_entry=e, iteration=1, value=s['weight'])
-        if s['rest_time']:
-            RestConfig.objects.create(slot_entry=e, iteration=1, value=s['rest_time'])
+        if s.get('weight'):
+            WeightConfig.objects.create(slot_entry=e, iteration=1, value=s.get('weight'))
+        if s.get('rest_time'):
+            RestConfig.objects.create(slot_entry=e, iteration=1, value=s.get('rest_time'))
         report['series importadas'] += n
 
     def routine(name, start, end):
@@ -330,41 +339,65 @@ def run():
     by_id = {p['id']: p for p in presets}
     in_plans = set()
     for plan in plans:
-        r = routine(
-            plan['name'],
+        title = plan.get('plan_name') or plan.get('name') or 'Plan'
+        start = (
             datetime.date.fromisoformat(plan['start_date'][:10])
             if plan.get('start_date')
-            else monday,
+            else monday
+        )
+        # wger pone el día 1 de la rutina en su fecha de inicio: empezamos en lunes
+        start += datetime.timedelta(days=(7 - start.weekday()) % 7)
+        end = (
             datetime.date.fromisoformat(plan['end_date'][:10])
             if plan.get('end_date')
-            else monday + datetime.timedelta(weeks=12),
+            else start + datetime.timedelta(weeks=12)
         )
+        rows = plan.get('assignments') or []
+        if not rows:
+            print('AVISO: el plan no tiene días', title, list(plan.keys()))
+        by_dow = defaultdict(list)
+        for a in rows:
+            if a.get('day_of_week') is None:
+                report['fila de plan sin día de la semana (omitida)'] += 1
+                continue
+            # SparkyFitness: 0 = domingo (getDay de JavaScript); wger: orden 1 = lunes
+            by_dow[(int(a['day_of_week']) + 6) % 7].append(a)
+        r = routine(title, start, end)
         if not r:
             continue
-        rows = next(
-            (
-                v
-                for v in plan.values()
-                if isinstance(v, list) and v and isinstance(v[0], dict) and 'day_of_week' in v[0]
-            ),
-            [],
-        )
-        if not rows:
-            print('AVISO: no encuentro los días del plan', plan['name'], list(plan.keys()))
-        days = {
-            int(d['day_of_week']): d.get('preset_id') or d.get('workout_preset_id') for d in rows
-        }
-        for dow in range(7):  # 0 = lunes
-            p = by_id.get(days.get(dow))
-            d = Day.objects.create(
-                routine=r,
-                order=dow + 1,
-                name=(p['name'].strip() if p else 'Descanso')[:20],
-                is_rest=p is None,
+        for dow in range(7):
+            items = sorted(
+                by_dow.get(dow, []),
+                key=lambda a: (a.get('session_index') or 0, a.get('sort_order') or 0),
             )
-            if p:
-                in_plans.add(p['id'])
-                fill_day(d, p)
+            parts = []  # presets enteros y ejercicios sueltos, en orden
+            for a in items:
+                pid = a.get('workout_preset_id') or a.get('preset_id')
+                if pid:
+                    if pid in by_id and by_id[pid] not in parts:
+                        parts.append(by_id[pid])
+                elif a.get('exercise_id'):
+                    parts.append(
+                        {
+                            'name': a.get('session_name') or a.get('exercise_name') or 'Sesión',
+                            'exercises': [
+                                {
+                                    'id': f'a{a.get("id", id(a))}',
+                                    'sort_order': a.get('sort_order') or 0,
+                                    'superset_group': None,
+                                    'exercise_id': a['exercise_id'],
+                                    'sets': a.get('sets') or [],
+                                }
+                            ],
+                        }
+                    )
+            name = ' + '.join(dict.fromkeys(x['name'].strip() for x in parts)) or 'Descanso'
+            d = Day.objects.create(routine=r, order=dow + 1, name=name[:20], is_rest=not parts)
+            slot_order = 1
+            for x in parts:
+                if x.get('id'):
+                    in_plans.add(x['id'])
+                slot_order = fill_day(d, x, slot_order)
     for p in presets:  # cada preset también como rutina de un día, para asignarlo suelto
         r = routine(p['name'], monday, monday + datetime.timedelta(weeks=8))
         if r:
