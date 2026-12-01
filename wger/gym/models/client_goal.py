@@ -55,6 +55,13 @@ class ClientGoal(m.Model):
         validators=[MinValueValidator(0), MaxValueValidator(5000)],
     )
 
+    water_ml_day = m.PositiveIntegerField(
+        verbose_name=_('Water per day (ml)'),
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(10000)],
+    )
+
     use_macros = m.BooleanField(
         verbose_name=_('Use macro goals'),
         null=True,

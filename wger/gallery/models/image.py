@@ -67,6 +67,15 @@ class Image(models.Model):
     width = models.IntegerField(editable=False)
     """Width of the image"""
 
+    pose = models.CharField(
+        verbose_name='Pose',
+        max_length=10,
+        choices=[('front', 'Front'), ('side', 'Side'), ('back', 'Back')],
+        blank=True,
+        default='',
+        help_text='For progress photos: compare like with like',
+    )
+
     description = models.TextField(
         verbose_name='Description',
         max_length=1000,

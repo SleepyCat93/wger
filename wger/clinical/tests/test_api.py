@@ -133,3 +133,41 @@ class LabResultApiTestCase(WgerTestCase):
         self.assertEqual(api.get('/api/v2/lab-result/', {'test': 'glucose'}).data['count'], 1)
         self.assertEqual(api_as('admin').get('/api/v2/lab-result/').data['count'], 0)
         self.assertEqual(LabResult.objects.get().user.username, 'test')
+
+
+class DailyCheckApiTestCase(WgerTestCase):
+    """
+    Sleep, mood, stress and water, one row per day
+    """
+
+    def test_one_per_day_within_the_scales(self):
+        api = api_as('test')
+        day = {'date': '2026-12-01', 'sleep_hours': '7.5', 'sleep_quality': 4, 'mood': 3}
+        response = api.post('/api/v2/daily-check/', day, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['water_ml'], 0)
+        again = api.post('/api/v2/daily-check/', day, format='json')
+        self.assertEqual(again.status_code, status.HTTP_400_BAD_REQUEST)
+        bad = api.patch(f'/api/v2/daily-check/{response.data["id"]}/', {'stress': 6}, format='json')
+        self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST)
+        ok = api.patch(
+            f'/api/v2/daily-check/{response.data["id"]}/', {'water_ml': 750}, format='json'
+        )
+        self.assertEqual(ok.data['water_ml'], 750)
+        # Somebody else's day is invisible.
+        other = api_as('admin').get('/api/v2/daily-check/?date=2026-12-01')
+        self.assertEqual(other.data['count'], 0)
+        mine = api.get('/api/v2/daily-check/?date__gte=2026-11-01')
+        self.assertEqual(mine.data['count'], 1)
+
+    def test_trainer_sets_the_water_goal(self):
+        trainer = User.objects.get(username='trainer1')
+        client = User.objects.get(username='member1')
+        TrainerClient.objects.create(trainer=trainer, client=client)
+        refused = api_as('member1').patch('/api/v2/client-goal/', {'water_ml_day': 3000})
+        self.assertEqual(refused.status_code, status.HTTP_403_FORBIDDEN)
+        response = api_as('trainer1', act_as=client).patch(
+            '/api/v2/client-goal/', {'water_ml_day': 2500}, format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(api_as('member1').get('/api/v2/client-goal/').data['water_ml_day'], 2500)

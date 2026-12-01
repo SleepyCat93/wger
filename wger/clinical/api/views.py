@@ -22,11 +22,13 @@ from rest_framework.permissions import IsAuthenticated
 
 # wger
 from wger.clinical.api.serializers import (
+    DailyCheckSerializer,
     LabResultSerializer,
     MedicationLogSerializer,
     MedicationSerializer,
 )
 from wger.clinical.models import (
+    DailyCheck,
     LabResult,
     Medication,
     MedicationLog,
@@ -104,6 +106,30 @@ class LabResultViewSet(WgerOwnerObjectModelViewSet):
         if getattr(self, 'swagger_fake_view', False):
             return LabResult.objects.none()
         return LabResult.objects.filter(user=self.request.user)
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+    @staticmethod
+    def get_owner_objects():
+        return [(User, 'user')]
+
+
+class DailyCheckViewSet(WgerOwnerObjectModelViewSet):
+    """
+    Daily sleep, mood, stress and water. ?date= and ?date__gte= / __lte= filter
+    """
+
+    permission_classes = [IsAuthenticated]
+    serializer_class = DailyCheckSerializer
+    is_private = True
+    filterset_fields = {'date': ['exact', 'gte', 'lte']}
+    ordering_fields = ('date',)
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return DailyCheck.objects.none()
+        return DailyCheck.objects.filter(user=self.request.user)
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)

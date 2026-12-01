@@ -18,8 +18,12 @@
 # Standard Library
 import logging
 
+# Django
+from django.http import FileResponse
+
 # Third Party
 from rest_framework import viewsets
+from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 
@@ -44,6 +48,7 @@ class GalleryImageViewSet(viewsets.ModelViewSet):
     filterset_fields = (
         'id',
         'date',
+        'pose',
         'description',
     )
 
@@ -62,3 +67,14 @@ class GalleryImageViewSet(viewsets.ModelViewSet):
         Set the owner
         """
         serializer.save(user=self.request.user)
+
+    @action(detail=True, methods=['get'])
+    def file(self, request, pk=None):
+        """
+        The picture itself, for its owner only (or a trainer acting as them)
+
+        Progress photos are private: the app shows them from here, with the
+        user's token, rather than from the public media address.
+        """
+        image = self.get_object()
+        return FileResponse(image.image.open('rb'))

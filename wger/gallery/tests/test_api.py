@@ -96,3 +96,21 @@ class GalleryImageApiTestCase(BaseTestCase, ApiBaseTestCase):
 
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
         self.assertFalse(Image.objects.filter(pk=3).exists())
+
+    def test_progress_photo_file_only_for_its_owner(self):
+        self.authenticate('test')
+        with open('wger/exercises/tests/protestschwein.jpg', 'rb') as image_file:
+            response = self.client.post(
+                self.url,
+                data={'date': '2026-12-01', 'pose': 'front', 'image': image_file},
+                format='multipart',
+            )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.json()['pose'], 'front')
+        url = f'{self.url}{response.json()["id"]}/file/'
+        mine = self.client.get(url)
+        self.assertEqual(mine.status_code, status.HTTP_200_OK)
+        self.assertEqual(b''.join(mine.streaming_content)[:2], b'\xff\xd8')
+
+        self.authenticate('admin')
+        self.assertEqual(self.client.get(url).status_code, status.HTTP_404_NOT_FOUND)

@@ -71,6 +71,7 @@ router.register(
     r'medication-log', clinical_api_views.MedicationLogViewSet, basename='medication-log'
 )
 router.register(r'lab-result', clinical_api_views.LabResultViewSet, basename='lab-result')
+router.register(r'daily-check', clinical_api_views.DailyCheckViewSet, basename='daily-check')
 router.register(r'trainer-client', gym_api_views.TrainerClientViewSet, basename='trainer-client')
 router.register(r'gym-member', gym_api_views.GymMemberViewSet, basename='gym-member')
 router.register(r'templates', manager_api_views.UserRoutineTemplateViewSet, basename='templates')

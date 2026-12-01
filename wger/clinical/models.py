@@ -16,8 +16,15 @@
 
 # Django
 from django.contrib.auth.models import User
-from django.core.validators import MinValueValidator
+from django.core.validators import (
+    MaxValueValidator,
+    MinValueValidator,
+)
 from django.db import models
+
+
+# 1 = very bad / very low, 5 = very good / very high.
+SCALE = [MinValueValidator(1), MaxValueValidator(5)]
 
 
 class MedicationKind(models.TextChoices):
@@ -123,6 +130,40 @@ class LabResult(models.Model):
 
     def __str__(self):
         return f'{self.name} {self.date}'
+
+    def get_owner_object(self):
+        return self
+
+
+class DailyCheck(models.Model):
+    """
+    How the user is doing on one day: sleep, mood, stress (1 to 5) and water drunk
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='daily_checks')
+    date = models.DateField()
+    sleep_hours = models.DecimalField(
+        max_digits=4,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(24)],
+    )
+    sleep_quality = models.PositiveSmallIntegerField(null=True, blank=True, validators=SCALE)
+    mood = models.PositiveSmallIntegerField(null=True, blank=True, validators=SCALE)
+    stress = models.PositiveSmallIntegerField(null=True, blank=True, validators=SCALE)
+    water_ml = models.PositiveIntegerField(default=0, validators=[MaxValueValidator(20000)])
+    notes = models.CharField(max_length=500, blank=True, default='')
+    updated = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ('-date',)
+        constraints = [
+            models.UniqueConstraint(fields=('user', 'date'), name='clinical_dailycheck_user_date')
+        ]
+
+    def __str__(self):
+        return f'{self.user} {self.date}'
 
     def get_owner_object(self):
         return self

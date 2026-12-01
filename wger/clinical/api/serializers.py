@@ -22,6 +22,7 @@ from rest_framework import serializers
 
 # wger
 from wger.clinical.models import (
+    DailyCheck,
     LabResult,
     Medication,
     MedicationLog,
@@ -107,3 +108,33 @@ class LabResultSerializer(serializers.ModelSerializer):
         if low is not None and high is not None and high < low:
             raise serializers.ValidationError({'reference_high': ['Below the low end']})
         return data
+
+
+class DailyCheckSerializer(serializers.ModelSerializer):
+    """
+    One day's sleep, mood, stress and water; one per user and day
+    """
+
+    class Meta:
+        model = DailyCheck
+        fields = (
+            'id',
+            'date',
+            'sleep_hours',
+            'sleep_quality',
+            'mood',
+            'stress',
+            'water_ml',
+            'notes',
+            'updated',
+        )
+        read_only_fields = ('updated',)
+
+    def validate_date(self, value):
+        user = self.context['request'].user
+        same = DailyCheck.objects.filter(user=user, date=value)
+        if self.instance:
+            same = same.exclude(pk=self.instance.pk)
+        if same.exists():
+            raise serializers.ValidationError('There is already a check for this day.')
+        return value

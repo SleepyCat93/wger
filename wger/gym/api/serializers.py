@@ -85,7 +85,7 @@ class ClientGoalSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ClientGoal
-        fields = ('steps_per_day', 'cardio_minutes_week', 'use_macros', 'updated')
+        fields = ('steps_per_day', 'cardio_minutes_week', 'water_ml_day', 'use_macros', 'updated')
         read_only_fields = ('updated',)
 
 
