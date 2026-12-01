@@ -17,10 +17,11 @@ Sharing of the personal food libraries along trainer assignments
 
 - A trainer gets every food of their clients (created, scanned or logged),
   marked with the client in added_by, so they find and reuse them.
-- A client gets the foods their trainer created or scanned, marked with the
-  trainer.
-- Only the user's own foods are shared (added_by empty), so a client never
-  receives what another client added.
+- A client only gets the foods their trainer chooses to share with them
+  (share_with_clients), marked with the trainer. Nothing goes from a trainer
+  to a client on its own.
+- Only the user's own foods are passed on automatically (added_by empty), so
+  a client never receives what another client added.
 
 Ingredients are shared by the whole server, so a copy is just another row
 pointing at the same ingredient. A food already in the target's library is
@@ -33,9 +34,6 @@ from django.contrib.auth.models import User
 # wger
 from wger.gym.models import TrainerClient
 from wger.nutrition.models import UserFood
-
-
-FROM_TRAINER = (UserFood.CREATED, UserFood.SCANNED)
 
 
 def _copy(rows, target_user_ids, source_user):
@@ -53,7 +51,7 @@ def _copy(rows, target_user_ids, source_user):
 
 def share_food(food: UserFood):
     """
-    Pass a food the user just added on to their trainers and clients
+    Pass a food the user just added on to their trainers
     """
     if food.added_by_id is not None:
         return
@@ -61,23 +59,43 @@ def share_food(food: UserFood):
     trainers = TrainerClient.objects.filter(client=food.user).values_list('trainer_id', flat=True)
     _copy([food], list(trainers), food.user)
 
-    if food.origin in FROM_TRAINER:
-        clients = TrainerClient.objects.filter(trainer=food.user).values_list(
-            'client_id', flat=True
-        )
-        _copy([food], list(clients), food.user)
-
 
 def share_between(trainer: User, client: User):
     """
-    Exchange the libraries of a trainer and a newly assigned client
+    Give a trainer the foods of a newly assigned client
     """
     _copy(UserFood.objects.filter(user=client, added_by=None), [trainer.pk], client)
-    _copy(
-        UserFood.objects.filter(user=trainer, added_by=None, origin__in=FROM_TRAINER),
-        [client.pk],
-        trainer,
+
+
+def shared_with(food: UserFood) -> list[int]:
+    """
+    The clients that have this food from its owner
+    """
+    clients = TrainerClient.objects.filter(trainer=food.user).values_list('client_id', flat=True)
+    return sorted(
+        UserFood.objects.filter(
+            user_id__in=clients, ingredient_id=food.ingredient_id, added_by=food.user
+        ).values_list('user_id', flat=True)
     )
+
+
+def share_with_clients(food: UserFood, client_ids) -> list[int]:
+    """
+    Make exactly these clients of the food's owner have the food from them
+
+    Clients that are not assigned to the owner are ignored. Clients left out
+    lose the copy the owner gave them, but never a food they had on their own.
+    """
+    trainer = food.user
+    assigned = set(
+        TrainerClient.objects.filter(trainer=trainer).values_list('client_id', flat=True)
+    )
+    wanted = assigned & {int(c) for c in client_ids}
+    UserFood.objects.filter(
+        user_id__in=assigned - wanted, ingredient_id=food.ingredient_id, added_by=trainer
+    ).delete()
+    _copy([food], sorted(wanted), trainer)
+    return shared_with(food)
 
 
 def remember(user_id: int, ingredient_id: int):

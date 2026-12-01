@@ -75,7 +75,11 @@ from wger.nutrition.models import (
     NutritionPlan,
     UserFood,
 )
-from wger.nutrition.user_food_sharing import share_food
+from wger.nutrition.user_food_sharing import (
+    share_food,
+    share_with_clients,
+    shared_with,
+)
 from wger.utils.language import load_language
 from wger.utils.pagination import (
     IngredientCursorPagination,
@@ -577,6 +581,9 @@ class UserFoodViewSet(
     origin. DELETE removes it from the library, never the ingredient.
     ?search= filters by name, ?origin= by origin, ?shared=true|false keeps
     only the foods that came from a trainer or client, or only your own.
+
+    GET /share/ lists the clients a trainer gave the food to; POST /share/
+    {clients: [user ids]} gives it to exactly those clients.
     """
 
     serializer_class = UserFoodSerializer
@@ -623,3 +630,21 @@ class UserFoodViewSet(
 
         data = self.get_serializer(food).data
         return Response(data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+    @action(detail=True, methods=['get', 'post'])
+    def share(self, request, pk=None):
+        """
+        The clients a trainer shares this food with, and choosing them
+        """
+        if getattr(request, 'acting_trainer', None) is not None:
+            raise PermissionDenied('Not available while acting as a client')
+
+        food = self.get_object()
+        if request.method == 'POST':
+            clients = request.data.get('clients')
+            if not isinstance(clients, list) or not all(isinstance(c, int) for c in clients):
+                return Response(
+                    {'clients': ['A list of user ids']}, status=status.HTTP_400_BAD_REQUEST
+                )
+            return Response({'clients': share_with_clients(food, clients)})
+        return Response({'clients': shared_with(food)})

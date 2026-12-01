@@ -131,14 +131,60 @@ class UserFoodSharingTestCase(WgerTestCase):
         # Another client of the same trainer never sees it
         self.assertEqual(api_as('test').get(URL).data['count'], 0)
 
-    def test_clients_get_what_the_trainer_created_but_not_what_they_logged(self):
-        api = api_as('trainer1')
-        api.post(URL, {'ingredient': self.first.pk, 'origin': 'created'}, format='json')
-        api.post(URL, {'ingredient': self.second.pk, 'origin': 'logged'}, format='json')
+    def test_nothing_goes_from_the_trainer_to_the_clients_on_its_own(self):
+        api_as('trainer1').post(
+            URL, {'ingredient': self.first.pk, 'origin': 'created'}, format='json'
+        )
         for username in ('member1', 'test'):
-            rows = api_as(username).get(URL).data['results']
-            self.assertEqual([r['ingredient'] for r in rows], [self.first.pk])
-            self.assertEqual(rows[0]['added_by'], self.trainer.pk)
+            self.assertEqual(api_as(username).get(URL).data['count'], 0)
+
+    def test_the_trainer_chooses_the_clients_to_share_with(self):
+        api = api_as('trainer1')
+        food = api.post(URL, {'ingredient': self.first.pk, 'origin': 'created'}, format='json').data
+        share = f'{URL}{food["id"]}/share/'
+        self.assertEqual(api.get(share).data, {'clients': []})
+
+        # A user who is not their client is ignored
+        stranger = User.objects.get(username='admin')
+        response = api.post(share, {'clients': [self.client_user.pk, stranger.pk]}, format='json')
+        self.assertEqual(response.data, {'clients': [self.client_user.pk]})
+        rows = api_as('member1').get(URL).data['results']
+        self.assertEqual(
+            [(r['ingredient'], r['added_by']) for r in rows], [(self.first.pk, self.trainer.pk)]
+        )
+        self.assertEqual(api_as('test').get(URL).data['count'], 0)
+        self.assertFalse(UserFood.objects.filter(user=stranger).exists())
+
+        # Everyone, then nobody
+        both = sorted([self.client_user.pk, self.other.pk])
+        self.assertEqual(api.post(share, {'clients': both}, format='json').data, {'clients': both})
+        self.assertEqual(api.post(share, {'clients': []}, format='json').data, {'clients': []})
+        self.assertEqual(api_as('member1').get(URL).data['count'], 0)
+
+    def test_unsharing_keeps_a_food_the_client_had_on_their_own(self):
+        api_as('member1').post(URL, {'ingredient': self.first.pk}, format='json')
+        api = api_as('trainer1')
+        food = api.post(URL, {'ingredient': self.first.pk, 'origin': 'scanned'}, format='json').data
+        api.post(f'{URL}{food["id"]}/share/', {'clients': [self.client_user.pk]}, format='json')
+        api.post(f'{URL}{food["id"]}/share/', {'clients': []}, format='json')
+        mine = UserFood.objects.get(user=self.client_user, ingredient=self.first)
+        self.assertIsNone(mine.added_by)
+
+    def test_sharing_is_refused_while_acting_as_a_client(self):
+        food = UserFood.objects.create(
+            user=self.client_user, ingredient=self.first, origin='created'
+        )
+        response = api_as('trainer1', act_as=self.client_user).post(
+            f'{URL}{food.pk}/share/', {'clients': []}, format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_a_list_of_ids_is_needed_to_share(self):
+        food = UserFood.objects.create(user=self.trainer, ingredient=self.first, origin='created')
+        response = api_as('trainer1').post(
+            f'{URL}{food.pk}/share/', {'clients': 'all'}, format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     def test_shared_filter(self):
         api_as('member1').post(URL, {'ingredient': self.first.pk}, format='json')
@@ -161,12 +207,10 @@ class UserFoodSharingTestCase(WgerTestCase):
         self.assertEqual(again.status_code, status.HTTP_200_OK)
         self.assertIsNone(again.data['added_by'])
         self.assertEqual(again.data['origin'], 'scanned')
-        # ... and now the trainer's clients get it from the trainer
-        self.assertEqual(
-            UserFood.objects.get(user=self.other, ingredient=self.first).added_by, self.trainer
-        )
+        # ... which the trainer's other clients do not get unless shared
+        self.assertFalse(UserFood.objects.filter(user=self.other).exists())
 
-    def test_a_new_assignment_exchanges_the_libraries(self):
+    def test_a_new_assignment_gives_the_trainer_the_client_foods_only(self):
         newcomer = User.objects.get(username='admin')
         UserFood.objects.create(user=newcomer, ingredient=self.first, origin='logged')
         UserFood.objects.create(
@@ -176,9 +220,7 @@ class UserFoodSharingTestCase(WgerTestCase):
         self.assertEqual(
             UserFood.objects.get(user=self.trainer, ingredient=self.first).added_by, newcomer
         )
-        self.assertEqual(
-            UserFood.objects.get(user=newcomer, ingredient=self.second).added_by, self.trainer
-        )
+        self.assertFalse(UserFood.objects.filter(user=newcomer, ingredient=self.second).exists())
 
     def test_logging_and_planning_fill_the_library(self):
         plan = NutritionPlan.objects.create(user=self.client_user, description='Diario')
@@ -215,4 +257,23 @@ class UserFoodSharingTestCase(WgerTestCase):
         # Nothing of one client reaches another
         self.assertFalse(
             UserFood.objects.filter(user=self.other, added_by=self.client_user).exists()
+        )
+
+    def test_the_automatic_copies_from_trainers_are_taken_back(self):
+        UserFood.objects.create(user=self.client_user, ingredient=self.first, added_by=self.trainer)
+        UserFood.objects.create(user=self.client_user, ingredient=self.second)
+        unshare = importlib.import_module(
+            'wger.nutrition.migrations.0042_unshare_trainer_foods'
+        ).unshare_trainer_foods
+        unshare(django_apps, None)
+        self.assertEqual(
+            list(
+                UserFood.objects.filter(user=self.client_user).values_list(
+                    'ingredient_id', flat=True
+                )
+            ),
+            [self.second.pk],
+        )
+        self.assertTrue(
+            UserFood.objects.filter(user=self.trainer, added_by=self.client_user).exists()
         )

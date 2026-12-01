@@ -5,8 +5,8 @@ from django.db import migrations
 
 def fill_libraries(apps, schema_editor):
     """
-    Put what everyone already logged or planned in their library, then share
-    the libraries along trainer assignments (see wger.nutrition.user_food_sharing)
+    Put what everyone already logged or planned in their library, and give
+    trainers the foods of their clients (see wger.nutrition.user_food_sharing)
     """
     UserFood = apps.get_model('nutrition', 'UserFood')
     LogItem = apps.get_model('nutrition', 'LogItem')
@@ -30,17 +30,6 @@ def fill_libraries(apps, schema_editor):
                 added_by_id=pair.client_id,
             )
             for f in UserFood.objects.filter(user_id=pair.client_id, added_by=None)
-        ]
-        copies += [
-            UserFood(
-                user_id=pair.client_id,
-                ingredient_id=f.ingredient_id,
-                origin=f.origin,
-                added_by_id=pair.trainer_id,
-            )
-            for f in UserFood.objects.filter(
-                user_id=pair.trainer_id, added_by=None, origin__in=('created', 'scanned')
-            )
         ]
         UserFood.objects.bulk_create(copies, batch_size=1000, ignore_conflicts=True)
 
