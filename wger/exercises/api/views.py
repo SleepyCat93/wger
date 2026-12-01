@@ -20,10 +20,14 @@ from uuid import UUID
 from django.conf import settings
 from django.core.cache import cache
 from django.db.models import (
-    Min,
+    OuterRef,
     Prefetch,
+    Subquery,
 )
-from django.db.models.functions import Lower
+from django.db.models.functions import (
+    Coalesce,
+    Lower,
+)
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import cache_page
 
@@ -601,6 +605,7 @@ class UserExerciseViewSet(
         if getattr(self, 'swagger_fake_view', False):
             return UserExercise.objects.none()
 
+        named = Translation.objects.filter(exercise=OuterRef('exercise')).order_by('id')
         qs = (
             UserExercise.objects.filter(user=self.request.user)
             .select_related('added_by', 'exercise__category')
@@ -611,8 +616,16 @@ class UserExerciseViewSet(
                 'exercise__translations',
                 'exercise__exerciseimage_set',
             )
-            # Alphabetical, like a book index; Min() picks one name when there are several
-            .annotate(sort_name=Lower(Min('exercise__translations__name')))
+            # Alphabetical by the name the apps show: Spanish, else English, else any
+            .annotate(
+                sort_name=Lower(
+                    Coalesce(
+                        Subquery(named.filter(language__short_name='es').values('name')[:1]),
+                        Subquery(named.filter(language__short_name='en').values('name')[:1]),
+                        Subquery(named.values('name')[:1]),
+                    )
+                )
+            )
             .order_by('sort_name', 'id')
         )
         term = self.request.query_params.get('search', '').strip()

@@ -25,6 +25,7 @@ from django.contrib.auth.models import User
 from rest_framework import status
 
 # wger
+from wger.core.models import Language
 from wger.core.tests.base_testcase import WgerTestCase
 from wger.exercises.models import (
     Exercise,
@@ -92,11 +93,22 @@ class UserExerciseTestCase(WgerTestCase):
 
     def test_listed_alphabetically_and_search_does_not_repeat(self):
         user = User.objects.get(username='test')
-        for exercise in Exercise.objects.order_by('-pk')[:4]:
+        exercises = list(Exercise.objects.order_by('-pk')[:4])
+        for exercise in exercises:
             UserExercise.objects.create(user=user, exercise=exercise)
+        # A Spanish name wins over the others, even one that sorts after them
+        spanish = Language.objects.create(short_name='es', full_name='Español')
+        exercises[0].translations.create(name='Zancadas', language=spanish, license_id=2)
         rows = api_as('test').get(URL).data['results']
-        names = [min(t['name'] for t in r['exercise_info']['translations']).lower() for r in rows]
+
+        def shown(r):
+            ts = sorted(r['exercise_info']['translations'], key=lambda t: t['id'])
+            by_lang = {t['language']: t['name'] for t in reversed(ts)}
+            return (by_lang.get(spanish.pk) or by_lang.get(2) or ts[0]['name']).lower()
+
+        names = [shown(r) for r in rows]
         self.assertEqual(names, sorted(names))
+        self.assertEqual(rows[-1]['exercise'], exercises[0].pk)
         found = api_as('test').get(URL, {'search': 'a'}).data['results']
         self.assertEqual(len(found), len({r['id'] for r in found}))
 
