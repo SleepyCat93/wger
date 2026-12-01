@@ -55,13 +55,15 @@ def delete_user_document_on_delete(sender, instance, **kwargs):
 @receiver(post_save, sender=TrainerClient)
 def share_food_libraries(sender, instance, created, **kwargs):
     """
-    A newly assigned trainer and client get each other's foods
+    A newly assigned trainer and client get each other's foods and exercises
     """
     if not created or kwargs['raw']:
         return
 
     # Imported here: the nutrition app is loaded after this one
     # wger
+    from wger.exercises.user_exercise_sharing import share_between as share_exercises
     from wger.nutrition.user_food_sharing import share_between
 
     share_between(instance.trainer, instance.client)
+    share_exercises(instance.trainer, instance.client)

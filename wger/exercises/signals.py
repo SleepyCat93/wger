@@ -17,6 +17,7 @@
 # Django
 from django.db.models.signals import (
     post_delete,
+    post_save,
     pre_delete,
     pre_save,
 )
@@ -126,3 +127,39 @@ def add_deletion_log_video(sender, instance: ExerciseVideo, **kwargs):
         uuid=instance.uuid,
         defaults={'model_type': DeletionLog.MODEL_VIDEO},
     )
+
+
+def remember_used_exercise(sender, instance, raw: bool = False, **kwargs):
+    """
+    Exercises put in a routine or logged go to the owner's exercise library
+    """
+    if raw or not kwargs.get('created') or not instance.exercise_id:
+        return
+
+    # Imported here: the sharing module needs the gym app, loaded after this one
+    # wger
+    from wger.exercises.user_exercise_sharing import remember
+
+    user_id = instance.get_owner_object().user_id
+    remember(user_id, instance.exercise_id)
+
+
+# Lazy references: the manager app is loaded after this one
+post_save.connect(remember_used_exercise, sender='manager.SlotEntry')
+post_save.connect(remember_used_exercise, sender='manager.WorkoutLog')
+
+
+def share_new_exercise(sender, instance, created: bool, raw: bool = False, **kwargs):
+    """
+    New exercises in a library go on to the user's trainers
+    """
+    if raw or not created:
+        return
+
+    # wger
+    from wger.exercises.user_exercise_sharing import share_exercise
+
+    share_exercise(instance)
+
+
+post_save.connect(share_new_exercise, sender='exercises.UserExercise')

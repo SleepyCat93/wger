@@ -50,6 +50,7 @@ from wger.exercises.models import (
     ExerciseVideo,
     Muscle,
     Translation,
+    UserExercise,
 )
 from wger.exercises.views.helper import StreamVerbs
 from wger.utils.api_schema import ThumbnailsSerializer
@@ -837,3 +838,75 @@ class ExerciseSubmissionSerializer(LicenseAuthorDefaultMixin, serializers.ModelS
             exercise.save()
 
         return exercise
+
+
+class LibraryTranslationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Translation
+        fields = ('id', 'language', 'name', 'description')
+
+
+class LibraryImageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ExerciseImage
+        fields = ('id', 'image', 'is_main')
+
+
+class LibraryExerciseInfoSerializer(serializers.ModelSerializer):
+    """
+    What a library list needs of an exercise, without its history
+    """
+
+    category = ExerciseCategorySerializer(read_only=True)
+    muscles = MuscleSerializer(many=True, read_only=True)
+    muscles_secondary = MuscleSerializer(many=True, read_only=True)
+    equipment = EquipmentSerializer(many=True, read_only=True)
+    translations = LibraryTranslationSerializer(many=True, read_only=True)
+    images = LibraryImageSerializer(source='exerciseimage_set', many=True, read_only=True)
+
+    class Meta:
+        model = Exercise
+        fields = (
+            'id',
+            'uuid',
+            'category',
+            'muscles',
+            'muscles_secondary',
+            'equipment',
+            'translations',
+            'images',
+            'license_author',
+        )
+
+
+class UserExerciseSerializer(serializers.ModelSerializer):
+    """
+    An exercise in the user's library, with what is needed to show it
+    """
+
+    exercise_info = LibraryExerciseInfoSerializer(source='exercise', read_only=True)
+    added_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = UserExercise
+        fields = (
+            'id',
+            'exercise',
+            'origin',
+            'added',
+            'added_by',
+            'added_by_name',
+            'exercise_info',
+        )
+        read_only_fields = ('added', 'added_by')
+        # Adding an exercise twice is handled by the view, not refused
+        validators = []
+
+    def get_added_by_name(self, obj: UserExercise) -> str | None:
+        """
+        The full name of the client or trainer the exercise came from
+        """
+        user = obj.added_by
+        if user is None:
+            return None
+        return user.get_full_name() or user.username

@@ -14,16 +14,22 @@
 # along with Workout Manager.  If not, see <http://www.gnu.org/licenses/>.
 
 # Standard Library
+import datetime
 
 # Django
 from django.conf import settings
+from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.db.models import Q
 
 # Third Party
 from drf_spectacular.utils import extend_schema
-from rest_framework import viewsets
+from rest_framework import (
+    status,
+    viewsets,
+)
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 # wger
@@ -74,6 +80,7 @@ from wger.manager.models import (
     WorkoutLog,
     WorkoutSession,
 )
+from wger.manager.routine_copy import copy_routine
 from wger.utils.cache import CacheKeyMapper
 from wger.utils.viewsets import WgerOwnerObjectModelViewSet
 
@@ -123,6 +130,61 @@ class RoutineViewSet(viewsets.ModelViewSet):
         Set the owner
         """
         serializer.save(user=self.request.user)
+
+    @action(detail=True, methods=['post'])
+    def assign(self, request, pk):
+        """
+        Give a copy of one of your routines to some of your clients
+
+        POST {clients: [user ids], start: YYYY-MM-DD, end: YYYY-MM-DD, name?}.
+        Each client gets their own copy, which their trainer can then adjust
+        for them. Clients the trainer may not work for (not assigned, no
+        current consent to the processing of their data…) are listed under
+        refused and get nothing.
+        """
+        # Imported here: the gym app is loaded after this one
+        # wger
+        from wger.gym.acting import can_act_for
+        from wger.gym.models import ClientConsent
+
+        if getattr(request, 'acting_trainer', None) is not None:
+            raise PermissionDenied('Not available while acting as a client')
+
+        routine = self.get_object()
+        if routine.user != request.user:
+            raise PermissionDenied('Only your own routines can be assigned')
+
+        clients = request.data.get('clients')
+        if (
+            not isinstance(clients, list)
+            or not clients
+            or not all(isinstance(c, int) for c in clients)
+        ):
+            return Response({'clients': ['A list of user ids']}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            start = datetime.date.fromisoformat(str(request.data.get('start')))
+            end = datetime.date.fromisoformat(str(request.data.get('end')))
+        except ValueError:
+            return Response(
+                {'start': ['Start and end as YYYY-MM-DD']}, status=status.HTTP_400_BAD_REQUEST
+            )
+        if end < start:
+            return Response({'end': ['Before the start']}, status=status.HTTP_400_BAD_REQUEST)
+        name = str(request.data.get('name') or '').strip()[:25] or None
+
+        created, refused = [], []
+        for client in User.objects.filter(pk__in=clients):
+            if can_act_for(request.user, client) and ClientConsent.has_current(client):
+                copy = copy_routine(routine, client, start=start, end=end, name=name)
+                created.append({'client': client.pk, 'routine': copy.pk})
+            else:
+                refused.append(client.pk)
+        found = {c['client'] for c in created} | set(refused)
+        refused += [c for c in clients if c not in found]
+        return Response(
+            {'created': created, 'refused': sorted(refused)},
+            status=status.HTTP_201_CREATED if created else status.HTTP_400_BAD_REQUEST,
+        )
 
     def _date_sequence(self):
         """The date sequence, following the owner's sessions and logs only for the owner"""
