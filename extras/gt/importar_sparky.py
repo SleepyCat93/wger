@@ -44,6 +44,8 @@ from wger.manager.models import (
 )
 
 COACH = os.environ.get('COACH', 'coach')
+# Autores (license_author) de importaciones anteriores cuyo grupo muscular se puede corregir
+FIX_AUTHORS = {a for a in os.environ.get('FIX_AUTHORS', '').split(',') if a}
 LUIS = os.environ[
     'SPARKY_OWNER'
 ]  # nombre del dueño en el JSON cuyas rutinas y descripciones entran
@@ -169,6 +171,7 @@ for t in Translation.objects.select_related('exercise').all():
 exercises = json.load(open(f'{SRC}/ejercicios-sparky.json', encoding='utf-8'))
 report = Counter()
 guessed = []
+fixed = []
 mapping = {}  # SparkyFitness exercise id -> wger Exercise
 
 
@@ -197,6 +200,15 @@ def run():
                     [mus[m] for m in dict.fromkeys(sec) if m in mus and m not in prim]
                 )
                 report['músculos completados'] += 1
+            # Ejercicios de una importación anterior nuestra (FIX_AUTHORS): corrige el grupo
+            # con lo que dice SparkyFitness (categoría, músculos o, si no, el nombre)
+            if ex.license_author in FIX_AUTHORS:
+                category, why = category_for(x, prim)
+                if why != 'SIN PISTAS' and ex.category_id != category.id:
+                    fixed.append((clean(x['name']), ex.category.name, category.name))
+                    ex.category = category
+                    ex.save(update_fields=['category'])
+                    report['grupo corregido'] += 1
             if not ex.equipment.exists() and any(e in eq for e in equipment):
                 ex.equipment.set([eq[e] for e in equipment if e in eq])
                 report['material completado'] += 1
@@ -433,6 +445,9 @@ def run():
             fill_day(d, p)
 
     print(dict(report))
+    print('Grupo corregido:', len(fixed))
+    for f in fixed:
+        print('   ', f)
     print('Categoría deducida por nombre o sin pistas:', len(guessed))
     for g in guessed:
         print('  ', g)
