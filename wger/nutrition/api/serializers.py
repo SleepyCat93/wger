@@ -39,6 +39,7 @@ from wger.nutrition.models import (
     Meal,
     MealItem,
     NutritionPlan,
+    UserFood,
 )
 from wger.utils.api_schema import ThumbnailsSerializer
 from wger.utils.url import make_absolute_url
@@ -445,3 +446,18 @@ class NutritionPlanInfoSerializer(serializers.ModelSerializer):
             'goal_fiber',
             'meals',
         )
+
+
+class UserFoodSerializer(serializers.ModelSerializer):
+    """
+    A food in the user's library, with the ingredient's info for display
+    """
+
+    ingredient_info = IngredientInfoSerializer(source='ingredient', read_only=True)
+
+    class Meta:
+        model = UserFood
+        fields = ('id', 'ingredient', 'origin', 'added', 'ingredient_info')
+        read_only_fields = ('added',)
+        # Adding a food twice is handled by the view, not refused
+        validators = []

@@ -62,6 +62,7 @@ from wger.nutrition.api.serializers import (
     NutritionalValuesSerializer,
     NutritionPlanInfoSerializer,
     NutritionPlanSerializer,
+    UserFoodSerializer,
 )
 from wger.nutrition.forms import UnitChooserForm
 from wger.nutrition.models import (
@@ -72,6 +73,7 @@ from wger.nutrition.models import (
     Meal,
     MealItem,
     NutritionPlan,
+    UserFood,
 )
 from wger.utils.language import load_language
 from wger.utils.pagination import (
@@ -559,3 +561,53 @@ class LogItemViewSet(WgerOwnerObjectModelViewSet):
         """
         serializer = NutritionalValuesSerializer(self.get_object().get_nutritional_values())
         return Response(serializer.data)
+
+
+class UserFoodViewSet(
+    mixins.CreateModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.ReadOnlyModelViewSet,
+):
+    """
+    The user's own food library: foods they created, scanned or logged
+
+    POST {ingredient, origin} adds a food; adding one that is already there
+    returns it (200), upgraded to "created" or "scanned" when that is the new
+    origin. DELETE removes it from the library, never the ingredient.
+    ?search= filters by name, ?origin= by origin.
+    """
+
+    serializer_class = UserFoodSerializer
+    is_private = True
+    filterset_fields = ('origin',)
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return UserFood.objects.none()
+
+        qs = (
+            UserFood.objects.filter(user=self.request.user)
+            .select_related('ingredient__language', 'ingredient__license', 'ingredient__image')
+            .prefetch_related('ingredient__ingredientweightunit_set')
+            .order_by('ingredient__name')
+        )
+        term = self.request.query_params.get('search', '').strip()
+        if term:
+            qs = qs.filter(ingredient__name__icontains=term)
+        return qs
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        ingredient = serializer.validated_data['ingredient']
+        origin = serializer.validated_data.get('origin', UserFood.LOGGED)
+
+        food, created = UserFood.objects.get_or_create(
+            user=request.user, ingredient=ingredient, defaults={'origin': origin}
+        )
+        if not created and origin != UserFood.LOGGED and food.origin == UserFood.LOGGED:
+            food.origin = origin
+            food.save(update_fields=['origin'])
+
+        data = self.get_serializer(food).data
+        return Response(data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
