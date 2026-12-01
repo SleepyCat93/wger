@@ -39,6 +39,7 @@ from rest_framework_simplejwt.views import (
 )
 
 # wger
+from wger.clinical.api import views as clinical_api_views
 from wger.core.api import views as core_api_views
 from wger.exercises.api import views as exercises_api_views
 from wger.exercises.sitemap import ExercisesSitemap
@@ -65,6 +66,11 @@ router = routers.DefaultRouter()
 
 # Manager app
 router.register(r'routine', manager_api_views.RoutineViewSet, basename='routine')
+router.register(r'medication', clinical_api_views.MedicationViewSet, basename='medication')
+router.register(
+    r'medication-log', clinical_api_views.MedicationLogViewSet, basename='medication-log'
+)
+router.register(r'lab-result', clinical_api_views.LabResultViewSet, basename='lab-result')
 router.register(r'trainer-client', gym_api_views.TrainerClientViewSet, basename='trainer-client')
 router.register(r'gym-member', gym_api_views.GymMemberViewSet, basename='gym-member')
 router.register(r'templates', manager_api_views.UserRoutineTemplateViewSet, basename='templates')
