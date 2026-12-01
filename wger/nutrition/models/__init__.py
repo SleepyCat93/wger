@@ -23,5 +23,6 @@ from .log import LogItem
 from .meal import Meal
 from .meal_item import MealItem
 from .plan import NutritionPlan
+from .saved_meal_share import SavedMealShare
 from .sources import Source
 from .user_food import UserFood

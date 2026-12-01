@@ -21,6 +21,7 @@ import logging
 # Django
 from django.conf import settings
 from django.db.models import Prefetch
+from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import cache_page
 
@@ -41,7 +42,9 @@ from rest_framework.exceptions import (
     MethodNotAllowed,
     PermissionDenied,
 )
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 # wger
 from wger.nutrition.api.filtersets import (
@@ -62,9 +65,16 @@ from wger.nutrition.api.serializers import (
     NutritionalValuesSerializer,
     NutritionPlanInfoSerializer,
     NutritionPlanSerializer,
+    SharedMealSerializer,
     UserFoodSerializer,
 )
 from wger.nutrition.forms import UnitChooserForm
+from wger.nutrition.meal_sharing import (
+    SAVED_MEALS_PLAN,
+    share_with_clients as share_meal_with_clients,
+    shared_with as meal_shared_with,
+    visible_meals,
+)
 from wger.nutrition.models import (
     Image,
     Ingredient,
@@ -653,3 +663,50 @@ class UserFoodViewSet(
             shared = shared_with(food)
         # Clients that have it already on their own, so sharing changes nothing for them
         return Response({'clients': shared, 'already': already_have(food)})
+
+
+class SharedMealViewSet(viewsets.ReadOnlyModelViewSet):
+    """
+    Saved meals of other users you can see: a trainer sees their clients',
+    a client sees the ones their trainer shares with them. Read only.
+    """
+
+    serializer_class = SharedMealSerializer
+    is_private = True
+    pagination_class = None
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return Meal.objects.none()
+        return (
+            visible_meals(self.request.user)
+            .select_related('plan__user')
+            .prefetch_related('mealitem_set')
+            .order_by('name')
+        )
+
+
+class MealShareView(APIView):
+    """
+    GET: the clients a trainer shares one of their saved meals with.
+    POST {clients: [user ids]}: share it with exactly those clients.
+    """
+
+    permission_classes = (IsAuthenticated,)
+
+    def _meal(self, request, pk):
+        if getattr(request, 'acting_trainer', None) is not None:
+            raise PermissionDenied('Not available while acting as a client')
+        return get_object_or_404(
+            Meal, pk=pk, plan__user=request.user, plan__description=SAVED_MEALS_PLAN
+        )
+
+    def get(self, request, pk):
+        return Response({'clients': meal_shared_with(self._meal(request, pk))})
+
+    def post(self, request, pk):
+        meal = self._meal(request, pk)
+        clients = request.data.get('clients')
+        if not isinstance(clients, list) or not all(isinstance(c, int) for c in clients):
+            return Response({'clients': ['A list of user ids']}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'clients': share_meal_with_clients(meal, clients)})

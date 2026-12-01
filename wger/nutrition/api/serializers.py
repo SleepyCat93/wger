@@ -479,3 +479,27 @@ class UserFoodSerializer(serializers.ModelSerializer):
         if user is None:
             return None
         return user.get_full_name() or user.username
+
+
+class SharedMealItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = MealItem
+        fields = ('id', 'ingredient', 'weight_unit', 'amount')
+
+
+class SharedMealSerializer(serializers.ModelSerializer):
+    """
+    A saved meal of a client or trainer, read only
+    """
+
+    owner = serializers.IntegerField(source='plan.user_id', read_only=True)
+    owner_name = serializers.SerializerMethodField()
+    items = SharedMealItemSerializer(source='mealitem_set', many=True, read_only=True)
+
+    class Meta:
+        model = Meal
+        fields = ('id', 'name', 'owner', 'owner_name', 'items')
+
+    def get_owner_name(self, obj: Meal) -> str:
+        user = obj.plan.user
+        return user.get_full_name() or user.username
