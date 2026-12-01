@@ -173,7 +173,7 @@ class CycleSettings(models.Model):
     """
     Whether the user tracks their menstrual cycle, and its usual lengths
 
-    Private to the user: trainers acting as the client never see it.
+    Only the user changes it; a trainer acting as the client can read it.
     """
 
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='cycle_settings')
@@ -203,7 +203,7 @@ class Flow(models.IntegerChoices):
 
 class CycleDay(models.Model):
     """
-    One day of the menstrual cycle: bleeding and symptoms. Private to the user.
+    One day of the menstrual cycle: bleeding and symptoms. Only the user changes it.
     """
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='cycle_days')

@@ -147,19 +147,19 @@ class DailyCheckViewSet(WgerOwnerObjectModelViewSet):
         return [(User, 'user')]
 
 
-class OwnUserOnly(permissions.BasePermission):
+class OwnUserWrites(permissions.BasePermission):
     """
-    Only the user themselves: never a trainer acting as them (X-Act-As-User)
+    The user reads and writes; a trainer acting as them (X-Act-As-User) only reads
     """
 
-    message = 'Only the user can see this'
+    message = 'Only the user can change this'
 
     def has_permission(self, request, view):
-        return (
-            request.user
-            and request.user.is_authenticated
-            and getattr(request, 'acting_trainer', None) is None
-        )
+        if not (request.user and request.user.is_authenticated):
+            return False
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        return getattr(request, 'acting_trainer', None) is None
 
 
 class CycleSettingsView(generics.RetrieveUpdateAPIView):
@@ -167,11 +167,11 @@ class CycleSettingsView(generics.RetrieveUpdateAPIView):
     Whether the user tracks their cycle, and its usual lengths
 
     One row per user at this address (no id); reading returns the defaults
-    without saving. Private: refused while a trainer acts as the user.
+    without saving. A trainer acting as the user can read it, never change it.
     """
 
     serializer_class = CycleSettingsSerializer
-    permission_classes = (OwnUserOnly,)
+    permission_classes = (OwnUserWrites,)
 
     def get_object(self):
         user = self.request.user
@@ -183,10 +183,10 @@ class CycleSettingsView(generics.RetrieveUpdateAPIView):
 
 class CycleDayViewSet(WgerOwnerObjectModelViewSet):
     """
-    Days of the menstrual cycle. ?date__gte= / __lte= filter. Private to the user.
+    Days of the menstrual cycle. ?date__gte= / __lte= filter. Read-only for an acting trainer.
     """
 
-    permission_classes = [OwnUserOnly]
+    permission_classes = [OwnUserWrites]
     serializer_class = CycleDaySerializer
     is_private = True
     filterset_fields = {'date': ['exact', 'gte', 'lte']}

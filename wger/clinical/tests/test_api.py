@@ -175,7 +175,7 @@ class DailyCheckApiTestCase(WgerTestCase):
 
 class CycleApiTestCase(WgerTestCase):
     """
-    The menstrual cycle: private, never seen by a trainer acting as the client
+    The menstrual cycle: a trainer acting as the client reads it but never changes it
     """
 
     def test_settings_and_days_for_the_user_only(self):
@@ -203,7 +203,12 @@ class CycleApiTestCase(WgerTestCase):
         client = User.objects.get(username='member1')
         TrainerClient.objects.create(trainer=trainer, client=client)
         acting = api_as('trainer1', act_as=client)
-        self.assertEqual(acting.get('/api/v2/cycle-day/').status_code, status.HTTP_403_FORBIDDEN)
-        self.assertEqual(
-            acting.get('/api/v2/cycle-settings/').status_code, status.HTTP_403_FORBIDDEN
-        )
+        self.assertEqual(acting.get('/api/v2/cycle-day/').data['count'], 1)
+        self.assertTrue(acting.get('/api/v2/cycle-settings/').data['enabled'])
+        refused = [
+            acting.post('/api/v2/cycle-day/', {'date': '2026-11-30', 'flow': 2}, format='json'),
+            acting.patch(f'/api/v2/cycle-day/{day.data["id"]}/', {'flow': 1}, format='json'),
+            acting.delete(f'/api/v2/cycle-day/{day.data["id"]}/'),
+            acting.patch('/api/v2/cycle-settings/', {'enabled': False}, format='json'),
+        ]
+        self.assertEqual([r.status_code for r in refused], [status.HTTP_403_FORBIDDEN] * 4)
