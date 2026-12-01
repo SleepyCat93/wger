@@ -22,6 +22,8 @@ from rest_framework import serializers
 
 # wger
 from wger.clinical.models import (
+    CycleDay,
+    CycleSettings,
     DailyCheck,
     LabResult,
     Medication,
@@ -137,4 +139,49 @@ class DailyCheckSerializer(serializers.ModelSerializer):
             same = same.exclude(pk=self.instance.pk)
         if same.exists():
             raise serializers.ValidationError('There is already a check for this day.')
+        return value
+
+
+SYMPTOMS = {
+    'cramps',
+    'headache',
+    'bloating',
+    'tender_breasts',
+    'acne',
+    'fatigue',
+    'cravings',
+    'mood_swings',
+    'back_pain',
+    'nausea',
+}
+
+
+class CycleSettingsSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = CycleSettings
+        fields = ('enabled', 'cycle_length', 'period_length', 'updated')
+        read_only_fields = ('updated',)
+
+
+class CycleDaySerializer(serializers.ModelSerializer):
+    """
+    One day of the cycle; one per user and day
+    """
+
+    class Meta:
+        model = CycleDay
+        fields = ('id', 'date', 'flow', 'symptoms', 'notes')
+
+    def validate_symptoms(self, value):
+        if not isinstance(value, list) or any(s not in SYMPTOMS for s in value):
+            raise serializers.ValidationError(f'Use only: {", ".join(sorted(SYMPTOMS))}.')
+        return sorted(set(value))
+
+    def validate_date(self, value):
+        user = self.context['request'].user
+        same = CycleDay.objects.filter(user=user, date=value)
+        if self.instance:
+            same = same.exclude(pk=self.instance.pk)
+        if same.exists():
+            raise serializers.ValidationError('There is already an entry for this day.')
         return value

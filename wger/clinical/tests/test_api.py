@@ -171,3 +171,39 @@ class DailyCheckApiTestCase(WgerTestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(api_as('member1').get('/api/v2/client-goal/').data['water_ml_day'], 2500)
+
+
+class CycleApiTestCase(WgerTestCase):
+    """
+    The menstrual cycle: private, never seen by a trainer acting as the client
+    """
+
+    def test_settings_and_days_for_the_user_only(self):
+        api = api_as('member1')
+        self.assertFalse(api.get('/api/v2/cycle-settings/').data['enabled'])
+        on = api.patch(
+            '/api/v2/cycle-settings/', {'enabled': True, 'cycle_length': 30}, format='json'
+        )
+        self.assertEqual(on.status_code, status.HTTP_200_OK)
+        self.assertTrue(on.data['enabled'])
+        day = api.post(
+            '/api/v2/cycle-day/',
+            {'date': '2026-11-28', 'flow': 3, 'symptoms': ['cramps', 'cramps', 'fatigue']},
+            format='json',
+        )
+        self.assertEqual(day.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(day.data['symptoms'], ['cramps', 'fatigue'])
+        bad = api.post(
+            '/api/v2/cycle-day/', {'date': '2026-11-29', 'symptoms': ['other']}, format='json'
+        )
+        self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(api_as('test').get('/api/v2/cycle-day/').data['count'], 0)
+
+        trainer = User.objects.get(username='trainer1')
+        client = User.objects.get(username='member1')
+        TrainerClient.objects.create(trainer=trainer, client=client)
+        acting = api_as('trainer1', act_as=client)
+        self.assertEqual(acting.get('/api/v2/cycle-day/').status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(
+            acting.get('/api/v2/cycle-settings/').status_code, status.HTTP_403_FORBIDDEN
+        )

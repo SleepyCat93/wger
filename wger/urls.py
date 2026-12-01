@@ -72,6 +72,7 @@ router.register(
 )
 router.register(r'lab-result', clinical_api_views.LabResultViewSet, basename='lab-result')
 router.register(r'daily-check', clinical_api_views.DailyCheckViewSet, basename='daily-check')
+router.register(r'cycle-day', clinical_api_views.CycleDayViewSet, basename='cycle-day')
 router.register(r'trainer-client', gym_api_views.TrainerClientViewSet, basename='trainer-client')
 router.register(r'gym-member', gym_api_views.GymMemberViewSet, basename='gym-member')
 router.register(r'templates', manager_api_views.UserRoutineTemplateViewSet, basename='templates')
@@ -334,6 +335,11 @@ urlpatterns += [
         'api/v2/userprofile/',
         core_api_views.UserProfileView.as_view(),
         name='userprofile',
+    ),
+    path(
+        'api/v2/cycle-settings/',
+        clinical_api_views.CycleSettingsView.as_view(),
+        name='cycle-settings',
     ),
     path(
         'api/v2/client-goal/',

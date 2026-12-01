@@ -167,3 +167,59 @@ class DailyCheck(models.Model):
 
     def get_owner_object(self):
         return self
+
+
+class CycleSettings(models.Model):
+    """
+    Whether the user tracks their menstrual cycle, and its usual lengths
+
+    Private to the user: trainers acting as the client never see it.
+    """
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='cycle_settings')
+    enabled = models.BooleanField(default=False)
+    cycle_length = models.PositiveSmallIntegerField(
+        default=28, validators=[MinValueValidator(15), MaxValueValidator(60)]
+    )
+    period_length = models.PositiveSmallIntegerField(
+        default=5, validators=[MinValueValidator(1), MaxValueValidator(15)]
+    )
+    updated = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f'Cycle settings of {self.user}'
+
+    def get_owner_object(self):
+        return self
+
+
+class Flow(models.IntegerChoices):
+    NONE = 0
+    SPOTTING = 1
+    LIGHT = 2
+    MEDIUM = 3
+    HEAVY = 4
+
+
+class CycleDay(models.Model):
+    """
+    One day of the menstrual cycle: bleeding and symptoms. Private to the user.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='cycle_days')
+    date = models.DateField()
+    flow = models.PositiveSmallIntegerField(choices=Flow.choices, default=Flow.NONE)
+    symptoms = models.JSONField(default=list, blank=True, help_text='Symptom keys, e.g. "cramps"')
+    notes = models.CharField(max_length=500, blank=True, default='')
+
+    class Meta:
+        ordering = ('-date',)
+        constraints = [
+            models.UniqueConstraint(fields=('user', 'date'), name='clinical_cycleday_user_date')
+        ]
+
+    def __str__(self):
+        return f'{self.user} {self.date}'
+
+    def get_owner_object(self):
+        return self
