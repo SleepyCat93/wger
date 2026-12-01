@@ -24,4 +24,5 @@ from .exercise_alias import Alias
 from .image import ExerciseImage
 from .muscle import Muscle
 from .translation import Translation
+from .user_exercise import UserExercise
 from .video import ExerciseVideo

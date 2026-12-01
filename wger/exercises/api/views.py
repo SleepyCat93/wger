@@ -29,8 +29,13 @@ from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import extend_schema
 from easy_thumbnails.alias import aliases
 from easy_thumbnails.files import get_thumbnailer
-from rest_framework import viewsets
+from rest_framework import (
+    mixins,
+    status,
+    viewsets,
+)
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.generics import CreateAPIView
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
@@ -59,6 +64,7 @@ from wger.exercises.api.serializers import (
     ExerciseTranslationSerializer,
     ExerciseVideoSerializer,
     MuscleSerializer,
+    UserExerciseSerializer,
 )
 from wger.exercises.api.throttling import CreateScopedRateThrottle
 from wger.exercises.models import (
@@ -72,6 +78,13 @@ from wger.exercises.models import (
     ExerciseVideo,
     Muscle,
     Translation,
+    UserExercise,
+)
+from wger.exercises.user_exercise_sharing import (
+    already_have,
+    share_exercise,
+    share_with_clients,
+    shared_with,
 )
 from wger.exercises.views.helper import StreamVerbs
 from wger.utils.api_schema import ImageThumbnailsSerializer
@@ -554,3 +567,99 @@ class MuscleViewSet(viewsets.ReadOnlyModelViewSet):
     @method_decorator(cache_page(settings.WGER_SETTINGS['EXERCISE_CACHE_TTL']))
     def dispatch(self, request, *args, **kwargs):
         return super().dispatch(request, *args, **kwargs)
+
+
+class UserExerciseViewSet(
+    mixins.CreateModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.ReadOnlyModelViewSet,
+):
+    """
+    The user's own exercise library: exercises they created, imported or used
+
+    POST {exercise, origin} adds an exercise; adding one that is already there
+    returns it (200), as the user's own when the new origin is "created" or
+    "imported". DELETE removes it from the library, never the exercise.
+    ?search= filters by name in any language, ?category= by category id,
+    ?origin= by origin, ?shared=true|false keeps only the exercises that came
+    from a trainer or client, or only your own.
+
+    GET /share/ lists the clients a trainer gave the exercise to (clients) and
+    those who have it on their own (already); POST /share/ {clients: [user
+    ids]} gives it to exactly those clients.
+    """
+
+    serializer_class = UserExerciseSerializer
+    is_private = True
+    filterset_fields = ('origin',)
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return UserExercise.objects.none()
+
+        qs = (
+            UserExercise.objects.filter(user=self.request.user)
+            .select_related('added_by', 'exercise__category')
+            .prefetch_related(
+                'exercise__muscles',
+                'exercise__muscles_secondary',
+                'exercise__equipment',
+                'exercise__translations',
+                'exercise__exerciseimage_set',
+            )
+            .order_by('-added', 'id')
+        )
+        term = self.request.query_params.get('search', '').strip()
+        if term:
+            qs = qs.filter(exercise__translations__name__icontains=term).distinct()
+        category = self.request.query_params.get('category')
+        if category and category.isdigit():
+            qs = qs.filter(exercise__category_id=int(category))
+        shared = self.request.query_params.get('shared')
+        if shared in ('true', 'false'):
+            qs = qs.filter(added_by__isnull=shared == 'false')
+        return qs
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        exercise = serializer.validated_data['exercise']
+        origin = serializer.validated_data.get('origin', UserExercise.USED)
+
+        item, created = UserExercise.objects.get_or_create(
+            user=request.user, exercise=exercise, defaults={'origin': origin}
+        )
+        # Created or imported by the user now: it becomes their own and is
+        # passed on as such, even if it first came from a trainer or client
+        if (
+            not created
+            and origin != UserExercise.USED
+            and (item.origin == UserExercise.USED or item.added_by_id)
+        ):
+            item.origin = origin
+            item.added_by = None
+            item.save(update_fields=['origin', 'added_by'])
+            share_exercise(item)
+
+        data = self.get_serializer(item).data
+        return Response(data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+    @action(detail=True, methods=['get', 'post'])
+    def share(self, request, pk=None):
+        """
+        The clients a trainer shares this exercise with, and choosing them
+        """
+        if getattr(request, 'acting_trainer', None) is not None:
+            raise PermissionDenied('Not available while acting as a client')
+
+        item = self.get_object()
+        if request.method == 'POST':
+            clients = request.data.get('clients')
+            if not isinstance(clients, list) or not all(isinstance(c, int) for c in clients):
+                return Response(
+                    {'clients': ['A list of user ids']}, status=status.HTTP_400_BAD_REQUEST
+                )
+            shared = share_with_clients(item, clients)
+        else:
+            shared = shared_with(item)
+        return Response({'clients': shared, 'already': already_have(item)})

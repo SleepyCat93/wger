@@ -212,6 +212,7 @@ router.register(
 # Nutrition app
 router.register(r'ingredient', nutrition_api_views.IngredientViewSet, basename='api-ingredient')
 router.register(r'my-food', nutrition_api_views.UserFoodViewSet, basename='my-food')
+router.register(r'my-exercise', exercises_api_views.UserExerciseViewSet, basename='my-exercise')
 router.register(r'shared-meal', nutrition_api_views.SharedMealViewSet, basename='shared-meal')
 router.register(
     r'ingredientinfo', nutrition_api_views.IngredientInfoViewSet, basename='api-ingredientinfo'
