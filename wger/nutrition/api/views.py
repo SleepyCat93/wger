@@ -76,6 +76,7 @@ from wger.nutrition.models import (
     UserFood,
 )
 from wger.nutrition.user_food_sharing import (
+    already_have,
     share_food,
     share_with_clients,
     shared_with,
@@ -582,8 +583,9 @@ class UserFoodViewSet(
     ?search= filters by name, ?origin= by origin, ?shared=true|false keeps
     only the foods that came from a trainer or client, or only your own.
 
-    GET /share/ lists the clients a trainer gave the food to; POST /share/
-    {clients: [user ids]} gives it to exactly those clients.
+    GET /share/ lists the clients a trainer gave the food to (clients) and
+    those who have it on their own (already); POST /share/ {clients: [user
+    ids]} gives it to exactly those clients.
     """
 
     serializer_class = UserFoodSerializer
@@ -646,5 +648,8 @@ class UserFoodViewSet(
                 return Response(
                     {'clients': ['A list of user ids']}, status=status.HTTP_400_BAD_REQUEST
                 )
-            return Response({'clients': share_with_clients(food, clients)})
-        return Response({'clients': shared_with(food)})
+            shared = share_with_clients(food, clients)
+        else:
+            shared = shared_with(food)
+        # Clients that have it already on their own, so sharing changes nothing for them
+        return Response({'clients': shared, 'already': already_have(food)})

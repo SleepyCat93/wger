@@ -106,3 +106,15 @@ def remember(user_id: int, ingredient_id: int):
         user_id=user_id, ingredient_id=ingredient_id, defaults={'origin': UserFood.LOGGED}
     )
     return food
+
+
+def already_have(food: UserFood) -> list[int]:
+    """
+    The owner's clients that have this food on their own, not from the owner
+    """
+    clients = TrainerClient.objects.filter(trainer=food.user).values_list('client_id', flat=True)
+    return sorted(
+        UserFood.objects.filter(user_id__in=clients, ingredient_id=food.ingredient_id)
+        .exclude(added_by=food.user)
+        .values_list('user_id', flat=True)
+    )

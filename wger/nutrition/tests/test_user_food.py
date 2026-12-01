@@ -142,12 +142,12 @@ class UserFoodSharingTestCase(WgerTestCase):
         api = api_as('trainer1')
         food = api.post(URL, {'ingredient': self.first.pk, 'origin': 'created'}, format='json').data
         share = f'{URL}{food["id"]}/share/'
-        self.assertEqual(api.get(share).data, {'clients': []})
+        self.assertEqual(api.get(share).data, {'clients': [], 'already': []})
 
         # A user who is not their client is ignored
         stranger = User.objects.get(username='admin')
         response = api.post(share, {'clients': [self.client_user.pk, stranger.pk]}, format='json')
-        self.assertEqual(response.data, {'clients': [self.client_user.pk]})
+        self.assertEqual(response.data, {'clients': [self.client_user.pk], 'already': []})
         rows = api_as('member1').get(URL).data['results']
         self.assertEqual(
             [(r['ingredient'], r['added_by']) for r in rows], [(self.first.pk, self.trainer.pk)]
@@ -157,8 +157,12 @@ class UserFoodSharingTestCase(WgerTestCase):
 
         # Everyone, then nobody
         both = sorted([self.client_user.pk, self.other.pk])
-        self.assertEqual(api.post(share, {'clients': both}, format='json').data, {'clients': both})
-        self.assertEqual(api.post(share, {'clients': []}, format='json').data, {'clients': []})
+        self.assertEqual(
+            api.post(share, {'clients': both}, format='json').data, {'clients': both, 'already': []}
+        )
+        self.assertEqual(
+            api.post(share, {'clients': []}, format='json').data, {'clients': [], 'already': []}
+        )
         self.assertEqual(api_as('member1').get(URL).data['count'], 0)
 
     def test_unsharing_keeps_a_food_the_client_had_on_their_own(self):
@@ -169,6 +173,9 @@ class UserFoodSharingTestCase(WgerTestCase):
         api.post(f'{URL}{food["id"]}/share/', {'clients': []}, format='json')
         mine = UserFood.objects.get(user=self.client_user, ingredient=self.first)
         self.assertIsNone(mine.added_by)
+        # The trainer is told they have it already
+        response = api.get(f'{URL}{food["id"]}/share/')
+        self.assertEqual(response.data, {'clients': [], 'already': [self.client_user.pk]})
 
     def test_sharing_is_refused_while_acting_as_a_client(self):
         food = UserFood.objects.create(
