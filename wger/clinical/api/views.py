@@ -22,7 +22,6 @@ from rest_framework import (
     generics,
     permissions,
 )
-from rest_framework.permissions import IsAuthenticated
 
 # wger
 from wger.clinical.api.serializers import (
@@ -41,6 +40,7 @@ from wger.clinical.models import (
     Medication,
     MedicationLog,
 )
+from wger.gym.acting import OwnUserWrites
 from wger.utils.viewsets import WgerOwnerObjectModelViewSet
 
 
@@ -49,7 +49,7 @@ class MedicationViewSet(WgerOwnerObjectModelViewSet):
     The user's medicines and supplements (GLP-1 included), with dose and schedule
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OwnUserWrites]
     serializer_class = MedicationSerializer
     is_private = True
     filterset_fields = ('kind', 'active')
@@ -73,7 +73,7 @@ class MedicationLogViewSet(WgerOwnerObjectModelViewSet):
     Doses taken or skipped. ?medication= and ?datetime__date__gte= / __lte= filter
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OwnUserWrites]
     serializer_class = MedicationLogSerializer
     is_private = True
     filterset_fields = {
@@ -100,7 +100,7 @@ class LabResultViewSet(WgerOwnerObjectModelViewSet):
     Lab test values. ?test=, ?name= and ?date__gte= / __lte= filter
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OwnUserWrites]
     serializer_class = LabResultSerializer
     is_private = True
     filterset_fields = {
@@ -128,7 +128,7 @@ class DailyCheckViewSet(WgerOwnerObjectModelViewSet):
     Daily sleep, mood, stress and water. ?date= and ?date__gte= / __lte= filter
     """
 
-    permission_classes = [IsAuthenticated]
+    permission_classes = [OwnUserWrites]
     serializer_class = DailyCheckSerializer
     is_private = True
     filterset_fields = {'date': ['exact', 'gte', 'lte']}
@@ -145,21 +145,6 @@ class DailyCheckViewSet(WgerOwnerObjectModelViewSet):
     @staticmethod
     def get_owner_objects():
         return [(User, 'user')]
-
-
-class OwnUserWrites(permissions.BasePermission):
-    """
-    The user reads and writes; a trainer acting as them (X-Act-As-User) only reads
-    """
-
-    message = 'Only the user can change this'
-
-    def has_permission(self, request, view):
-        if not (request.user and request.user.is_authenticated):
-            return False
-        if request.method in permissions.SAFE_METHODS:
-            return True
-        return getattr(request, 'acting_trainer', None) is None
 
 
 class CycleSettingsView(generics.RetrieveUpdateAPIView):

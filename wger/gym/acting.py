@@ -32,7 +32,10 @@ from django.contrib.auth.models import User
 
 # Third Party
 from rest_framework.exceptions import PermissionDenied
-from rest_framework.permissions import SAFE_METHODS
+from rest_framework.permissions import (
+    SAFE_METHODS,
+    BasePermission,
+)
 
 # wger
 from wger.gym.helpers import (
@@ -136,3 +139,21 @@ def deny_body_weight_change(request, category) -> None:
         return
     if category.metric_type == MetricType.BODY_WEIGHT:
         raise PermissionDenied('Trainers cannot change this for their clients')
+
+
+class OwnUserWrites(BasePermission):
+    """
+    The user reads and writes; a trainer acting as them (X-Act-As-User) only reads
+
+    For what the user records about themselves: medication, lab results,
+    check-ins, cycle and progress photos.
+    """
+
+    message = 'Only the user can change this'
+
+    def has_permission(self, request, view):
+        if not (request.user and request.user.is_authenticated):
+            return False
+        if request.method in SAFE_METHODS:
+            return True
+        return getattr(request, 'acting_trainer', None) is None

@@ -131,6 +131,20 @@ class ActAsTestCase(WgerTestCase):
         response = api.patch('/api/v2/userprofile/', {'height': 150}, format='json')
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
+    def test_client_records_read_only(self):
+        """Medication, lab results, check-ins and photos: the trainer only looks"""
+        api = api_as('trainer1', act_as=self.client_user)
+        for path in (
+            '/api/v2/medication/',
+            '/api/v2/medication-log/',
+            '/api/v2/lab-result/',
+            '/api/v2/daily-check/',
+            '/api/v2/gallery/',
+        ):
+            self.assertEqual(api.get(path).status_code, status.HTTP_200_OK, path)
+            response = api.post(path, {}, format='json')
+            self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN, path)
+
     def test_no_powersync_while_acting(self):
         """A PowerSync token or upload would bypass the read-only limits above"""
         api = api_as('trainer1', act_as=self.client_user)

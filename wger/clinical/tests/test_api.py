@@ -90,10 +90,13 @@ class MedicationApiTestCase(WgerTestCase):
         trainer = User.objects.get(username='trainer1')
         client = User.objects.get(username='member1')
         TrainerClient.objects.create(trainer=trainer, client=client)
+        Medication.objects.create(user=client, name='Creatina', kind='supplement')
         api = api_as('trainer1', act_as=client)
-        response = api.post('/api/v2/medication/', {'name': 'Creatina', 'kind': 'supplement'})
-        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
-        self.assertEqual(Medication.objects.get(pk=response.data['id']).user, client)
+        # The trainer sees the client's medication but does not change it
+        response = api.get('/api/v2/medication/')
+        self.assertEqual([m['name'] for m in response.data['results']], ['Creatina'])
+        response = api.post('/api/v2/medication/', {'name': 'Otra', 'kind': 'supplement'})
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
 
 class LabResultApiTestCase(WgerTestCase):

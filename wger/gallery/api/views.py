@@ -25,11 +25,11 @@ from django.http import FileResponse
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser
-from rest_framework.permissions import IsAuthenticated
 
 # wger
 from wger.gallery.api.serializers import ImageSerializer
 from wger.gallery.models import Image
+from wger.gym.acting import OwnUserWrites
 
 
 logger = logging.getLogger(__name__)
@@ -41,7 +41,8 @@ class GalleryImageViewSet(viewsets.ModelViewSet):
     """
 
     parser_classes = [MultiPartParser]
-    permission_classes = [IsAuthenticated]
+    # A trainer acting as the user sees the photos but never changes them
+    permission_classes = [OwnUserWrites]
     serializer_class = ImageSerializer
     is_private = True
     ordering_fields = '__all__'
