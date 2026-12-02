@@ -41,7 +41,10 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 # wger
-from wger.gym.acting import is_privileged
+from wger.gym.acting import (
+    deny_acting,
+    is_privileged,
+)
 from wger.gym.api.serializers import (
     AccountDeleteSerializer,
     ClientGoalSerializer,
@@ -271,12 +274,6 @@ class GymMemberViewSet(viewsets.ReadOnlyModelViewSet):
         target.is_active = value
         target.save(update_fields=['is_active'])
         return Response(GymMemberSerializer(target).data)
-
-
-def deny_acting(request) -> None:
-    """Things only the account holder may do, never a trainer acting for them"""
-    if getattr(request, 'acting_trainer', None) is not None:
-        raise PermissionDenied('Only the account holder can do this')
 
 
 @extend_schema(summary='Consent to the processing of health data')

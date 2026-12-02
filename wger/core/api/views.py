@@ -92,6 +92,7 @@ from wger.core.models import (
     UserProfile,
     WeightUnit,
 )
+from wger.gym.acting import deny_acting
 from wger.utils.powersync import REGISTRY as POWERSYNC_REGISTRY
 from wger.version import (
     MIN_APP_VERSION,
@@ -371,6 +372,10 @@ def check_language(request):
 @api_view()
 @permission_classes([IsAuthenticated])
 def get_powersync_token(request):
+    # A PowerSync token is a full copy of the account's data that outlives the
+    # request, and its uploads skip the API's per-endpoint limits: only the
+    # account holder gets one, never a trainer acting for them
+    deny_acting(request)
 
     url = (
         f'{settings.SITE_URL}/{settings.POWERSYNC_URL_PATH.strip("/")}/'
@@ -431,6 +436,7 @@ def get_powersync_keys(request):
 def upload_powersync_data(request):
     if not request.user.is_authenticated:
         return HttpResponseForbidden()
+    deny_acting(request)
 
     user_id = request.user.id
     data = request.data

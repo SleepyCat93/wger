@@ -131,6 +131,17 @@ class ActAsTestCase(WgerTestCase):
         response = api.patch('/api/v2/userprofile/', {'height': 150}, format='json')
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
+    def test_no_powersync_while_acting(self):
+        """A PowerSync token or upload would bypass the read-only limits above"""
+        api = api_as('trainer1', act_as=self.client_user)
+        self.assertEqual(api.get('/api/v2/powersync-token').status_code, status.HTTP_403_FORBIDDEN)
+        response = api.put(
+            '/api/v2/upload-powersync-data',
+            {'table': 'weight_weightentry', 'data': {'id': 1, 'weight': '70'}},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
     def test_body_weight_measurements_read_only(self):
         weight = Category.objects.create(
             user=self.client_user, name='Peso', unit='kg', metric_type=MetricType.BODY_WEIGHT

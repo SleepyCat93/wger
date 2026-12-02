@@ -115,6 +115,12 @@ def apply_act_as(request, result):
     return client, auth
 
 
+def deny_acting(request) -> None:
+    """Things only the account holder may do, never a trainer acting for them"""
+    if getattr(request, 'acting_trainer', None) is not None:
+        raise PermissionDenied('Only the account holder can do this')
+
+
 def deny_body_weight_change(request, category) -> None:
     """
     Raise PermissionDenied when a trainer acting as a client writes body weight

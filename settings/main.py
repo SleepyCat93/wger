@@ -316,6 +316,13 @@ CSRF_TRUSTED_ORIGINS = env.list(
     default=['http://127.0.0.1', 'http://localhost', 'https://localhost'],
 )
 
+# CORS: wger lets any web page call the API (settings_global). Listing the
+# origins here (the web's own address and the Android app's https://localhost)
+# limits it to them; left empty, the upstream behaviour stays.
+CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=[])
+if CORS_ALLOWED_ORIGINS:
+    CORS_ORIGIN_ALLOW_ALL = False
+
 if env.bool('X_FORWARDED_PROTO_HEADER_SET', False):
     SECURE_PROXY_SSL_HEADER = (
         env.str('SECURE_PROXY_SSL_HEADER', 'HTTP_X_FORWARDED_PROTO'),
