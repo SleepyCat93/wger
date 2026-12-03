@@ -41,6 +41,10 @@ class AppCorsTestCase(TestCase):
         response = self.preflight('/api/v2/consent/', 'authorization,x-act-as-user')
         self.assertIn('x-act-as-user', response['access-control-allow-headers'])
 
+    def test_api_allows_the_app_key_header(self):
+        response = self.preflight('/allauth/app/v1/auth/login', 'content-type,x-gt-app')
+        self.assertIn('x-gt-app', response['access-control-allow-headers'])
+
     def test_browser_login_pages_stay_closed(self):
         response = self.preflight('/es/user/login')
         self.assertFalse(response.has_header('access-control-allow-origin'))

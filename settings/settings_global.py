@@ -635,8 +635,9 @@ CORS_ORIGIN_ALLOW_ALL = True
 # The REST API and allauth's app endpoints (login, token refresh, password
 # change), so a packaged app served from its own origin can sign in.
 CORS_URLS_REGEX = r'^/(api|allauth/app)/.*$'
-# The default headers plus the one trainers use to act for a client
-CORS_ALLOW_HEADERS = (*default_cors_headers, 'x-act-as-user')
+# The default headers plus the one trainers use to act for a client and the
+# key the GT app sends so the public gateway lets it through (X-GT-App)
+CORS_ALLOW_HEADERS = (*default_cors_headers, 'x-act-as-user', 'x-gt-app')
 
 #
 # Ignore these URLs if they cause 404
