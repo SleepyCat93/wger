@@ -54,6 +54,20 @@ class WgerAccountAdapter(DefaultAccountAdapter):
     def get_email_confirmation_url(self, request, emailconfirmation):
         return on_site_url(super().get_email_confirmation_url(request, emailconfirmation))
 
+    def authenticate(self, request, **credentials):
+        """
+        Accounts kept to the tailnet (see wger.utils.public_access) cannot sign
+        in through the public gateway: same answer as a wrong password.
+        """
+        # wger
+        from wger.utils.public_access import refused_from_public
+
+        user = super().authenticate(request, **credentials)
+        if user is not None and refused_from_public(request, user):
+            self.authentication_failed(request, **credentials)
+            return None
+        return user
+
     def is_open_for_signup(self, request):
         return settings.WGER_SETTINGS['ALLOW_REGISTRATION']
 

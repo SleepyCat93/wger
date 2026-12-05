@@ -49,8 +49,9 @@ class TimezoneActivationMixin:
         # Imported here: the gym models are not ready when settings load this module
         # wger
         from wger.gym.acting import apply_act_as
+        from wger.utils.public_access import check_public_access
 
-        result = apply_act_as(request, super().authenticate(request))
+        result = apply_act_as(request, check_public_access(request, super().authenticate(request)))
         if result is not None:
             activate_user_timezone(result[0])
         return result

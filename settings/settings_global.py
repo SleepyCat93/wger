@@ -685,6 +685,9 @@ WGER_SETTINGS = {
     # is used (e.g. '2026-12'). Trainers cannot act for clients who have not
     # accepted it. Unset: nobody is asked.
     'CONSENT_VERSION': None,
+    # Usernames or emails that may only sign in from the tailnet, never through
+    # the public gateway (staff, superusers and gym managers always are).
+    'TAILNET_ONLY_USERS': [],
     'ALLOW_REGISTRATION': True,
     # Show the public feature page to signed-out visitors. When False, the
     # start page and the feature page go straight to the login form.
