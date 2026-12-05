@@ -26,8 +26,10 @@ from wger.gym.helpers import is_same_gym
 from wger.gym.models import (
     ClientConsent,
     ClientGoal,
+    ProcessorAgreement,
     TrainerClient,
 )
+from wger.gym.models.processor_agreement import required_agreement_version
 
 
 class TrainerClientSerializer(serializers.ModelSerializer):
@@ -96,6 +98,7 @@ class GymMemberSerializer(serializers.ModelSerializer):
 
     is_trainer = serializers.SerializerMethodField()
     can_be_client = serializers.SerializerMethodField()
+    processor_agreement = serializers.SerializerMethodField()
     gym = serializers.IntegerField(source='userprofile.gym_id', read_only=True)
 
     class Meta:
@@ -109,10 +112,22 @@ class GymMemberSerializer(serializers.ModelSerializer):
             'is_active',
             'is_trainer',
             'can_be_client',
+            'processor_agreement',
         )
 
     def get_is_trainer(self, user: User) -> bool:
         return user.has_perm('gym.gym_trainer')
+
+    def get_processor_agreement(self, user: User) -> dict | None:
+        """
+        For a trainer, the agreement version the server asks for and when they
+        accepted it (None: not yet); None when no agreement is asked of them
+        """
+        version = required_agreement_version()
+        if version is None or not user.has_perm('gym.gym_trainer'):
+            return None
+        row = ProcessorAgreement.objects.filter(user=user, version=version).first()
+        return {'version': version, 'accepted': row.accepted.isoformat() if row else None}
 
     def get_can_be_client(self, user: User) -> bool:
         return user.is_active and not is_privileged(user)
@@ -151,6 +166,28 @@ class ConsentSerializer(serializers.Serializer):
     accepted_version = serializers.CharField(read_only=True, allow_null=True)
     accepted = serializers.DateTimeField(read_only=True, allow_null=True)
     version = serializers.CharField(write_only=True, max_length=20)
+
+
+class ProcessorAgreementSerializer(serializers.Serializer):
+    """
+    The data processing agreement version the server asks a trainer for and
+    the one they accepted
+    """
+
+    required_version = serializers.CharField(read_only=True, allow_null=True)
+    accepted_version = serializers.CharField(read_only=True, allow_null=True)
+    accepted = serializers.DateTimeField(read_only=True, allow_null=True)
+    version = serializers.CharField(write_only=True, max_length=20)
+
+
+class MyTrainerSerializer(serializers.ModelSerializer):
+    """
+    A trainer of the logged-in client: the controller of their data (GDPR art. 13)
+    """
+
+    class Meta:
+        model = User
+        fields = ('username', 'first_name', 'last_name', 'email')
 
 
 class AccountDeleteSerializer(serializers.Serializer):

@@ -15,6 +15,7 @@
 #  along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 # Django
+from django.conf import settings
 from django.contrib.auth.models import (
     Group,
     User,
@@ -51,6 +52,8 @@ from wger.gym.api.serializers import (
     ConsentSerializer,
     GymMemberCreateSerializer,
     GymMemberSerializer,
+    MyTrainerSerializer,
+    ProcessorAgreementSerializer,
     TrainerClientSerializer,
 )
 from wger.gym.helpers import (
@@ -63,9 +66,11 @@ from wger.gym.models import (
     Gym,
     GymAdminConfig,
     GymUserConfig,
+    ProcessorAgreement,
     TrainerClient,
 )
 from wger.gym.models.client_consent import required_consent_version
+from wger.gym.models.processor_agreement import required_agreement_version
 from wger.utils.helpers import password_generator
 
 
@@ -311,6 +316,90 @@ class ConsentView(APIView):
         ClientConsent.objects.create(user=request.user, version=version)
         body = ConsentSerializer(self.state(request.user)).data
         return Response(body, status=status.HTTP_201_CREATED)
+
+
+@extend_schema(summary='Data processing agreement between a trainer and the holder')
+class ProcessorAgreementView(APIView):
+    """
+    GET: the agreement version the server asks of this user (null: none, or not
+    a trainer) and the last one they accepted. POST {version}: a trainer
+    accepts the required version.
+
+    Only the account holder, never through X-Act-As-User.
+    """
+
+    permission_classes = (permissions.IsAuthenticated,)
+    serializer_class = ProcessorAgreementSerializer
+
+    def state(self, user):
+        last = ProcessorAgreement.objects.filter(user=user).first()
+        is_trainer = user.has_perm('gym.gym_trainer')
+        return {
+            'required_version': required_agreement_version() if is_trainer else None,
+            'accepted_version': last.version if last else None,
+            'accepted': last.accepted if last else None,
+        }
+
+    def get(self, request):
+        deny_acting(request)
+        return Response(ProcessorAgreementSerializer(self.state(request.user)).data)
+
+    def post(self, request):
+        deny_acting(request)
+        if not request.user.has_perm('gym.gym_trainer'):
+            raise PermissionDenied('Only trainers sign this agreement')
+        data = ProcessorAgreementSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        version = data.validated_data['version']
+        if version != required_agreement_version():
+            raise ValidationError({'version': 'This is not the current version of the agreement.'})
+        ProcessorAgreement.objects.create(user=request.user, version=version)
+        body = ProcessorAgreementSerializer(self.state(request.user)).data
+        return Response(body, status=status.HTTP_201_CREATED)
+
+
+@extend_schema(summary="The logged-in user's trainers, who control their data")
+class MyTrainersView(generics.ListAPIView):
+    """
+    The trainers assigned to the logged-in user, with their contact details
+
+    Each trainer is the controller of the client's data, so the client must
+    know who they are and how to reach them (GDPR art. 13).
+    """
+
+    permission_classes = (permissions.IsAuthenticated,)
+    serializer_class = MyTrainerSerializer
+    pagination_class = None
+
+    def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return User.objects.none()
+        ids = TrainerClient.objects.filter(client=self.request.user).values('trainer')
+        return User.objects.filter(pk__in=ids, is_active=True).order_by('username')
+
+
+@extend_schema(summary='Where to get the source code of this server')
+class SourceView(APIView):
+    """
+    The repository of this server and the commit it runs (AGPL section 13)
+
+    Public: anyone who talks to the server may ask for its source code.
+    """
+
+    permission_classes = (permissions.AllowAny,)
+    authentication_classes = ()
+
+    def get(self, request):
+        url = settings.WGER_SETTINGS.get('SOURCE_URL') or 'https://github.com/SleepyCat93/wger'
+        commit = settings.WGER_SETTINGS.get('SOURCE_COMMIT') or None
+        return Response(
+            {
+                'url': url,
+                'commit': commit,
+                'code_url': f'{url}/tree/{commit}' if commit else url,
+                'license': 'AGPL-3.0-or-later',
+            }
+        )
 
 
 @extend_schema(summary='Delete the own account and all its data')

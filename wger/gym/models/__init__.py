@@ -25,6 +25,7 @@ from .contract import (
 )
 from .gym import Gym
 from .gym_config import GymConfig
+from .processor_agreement import ProcessorAgreement
 from .trainer_client import TrainerClient
 from .user_config import (
     GymAdminConfig,

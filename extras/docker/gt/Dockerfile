@@ -5,7 +5,8 @@
 # upstream commit the base image was built from (same dependencies, same
 # frontend assets). Build from the repository root:
 #
-#   docker build -f extras/docker/gt/Dockerfile -t wger-gt:dev .
+#   docker build -f extras/docker/gt/Dockerfile \
+#     --build-arg SOURCE_COMMIT=$(git rev-parse HEAD) -t wger-gt:dev .
 #
 # For anything beyond the test instance, build extras/docker/production instead.
 ARG BASE_IMAGE=wger/server:latest
@@ -16,3 +17,8 @@ COPY --chown=wger:wger settings /home/wger/src/settings
 
 # Dependencies the fork adds on top of the base image (keep in step with pyproject.toml)
 RUN python3 -m pip install --user --no-cache-dir --break-system-packages "pywebpush==2.5.0"
+
+# The commit this image runs, so the app links to its exact source code (AGPL
+# section 13). Build with --build-arg SOURCE_COMMIT=$(git rev-parse HEAD).
+ARG SOURCE_COMMIT=""
+ENV SOURCE_COMMIT=${SOURCE_COMMIT}
