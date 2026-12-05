@@ -200,3 +200,19 @@ class PasskeyTestCase(WgerTestCase):
             HTTP_AUTHORIZATION=f'Bearer {token}',
         )
         self.assertEqual(again.status_code, 400)
+
+    def test_listed_admin_is_told_when_anyone_adds_a_passkey(self):
+        listed = {**settings.WGER_SETTINGS, 'PASSKEY_NOTIFY_USERS': ['admin']}
+        with self.settings(
+            WGER_SETTINGS=listed, EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend'
+        ):
+            self.add_passkey('test')
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ['admin@example.com'])
+        self.assertIn('test', mail.outbox[0].subject)
+        self.assertIn('Mi móvil', mail.outbox[0].body)
+
+    def test_nobody_is_told_without_the_setting(self):
+        with self.settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend'):
+            self.add_passkey('test')
+        self.assertEqual(len(mail.outbox), 0)

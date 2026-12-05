@@ -705,6 +705,9 @@ WGER_SETTINGS = {
     'ALTCHA_TTL_SECONDS': 300,
     # Trainers and gym managers need a code sent by email to sign in (wger.core.login_code)
     'EMAIL_2FA_FOR_TRAINERS': False,
+    # Usernames or emails told by email whenever anyone adds a passkey
+    # (wger.core.passkey_notify). Empty: nobody.
+    'PASSKEY_NOTIFY_USERS': [],
     # Web Push for medication reminders (wger.clinical.push); off without keys.
     # Generate them with: python3 manage.py generate-vapid-keys
     'VAPID_PUBLIC_KEY': None,
