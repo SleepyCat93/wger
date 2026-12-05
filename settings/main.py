@@ -280,6 +280,14 @@ MFA_SUPPORTED_TYPES = env.list(
     'MFA_SUPPORTED_TYPES',
     default=['totp', 'recovery_codes', 'webauthn'],
 )
+# allauth only lets people with a verified email add a factor, so a stranger
+# who signs up with someone else's address cannot lock them out. With sign-up
+# closed every account is made by the admin with the person's own address, and
+# the address cannot be changed from the public gateway: passkeys need no
+# confirmation email first.
+MFA_ALLOW_UNVERIFIED_EMAIL = env.bool(
+    'MFA_ALLOW_UNVERIFIED_EMAIL', not WGER_SETTINGS['ALLOW_REGISTRATION']
+)
 
 #
 # Django Axes
