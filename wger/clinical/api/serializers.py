@@ -185,3 +185,16 @@ class CycleDaySerializer(serializers.ModelSerializer):
         if same.exists():
             raise serializers.ValidationError('There is already an entry for this day.')
         return value
+
+
+class PushSubscriptionSerializer(serializers.Serializer):
+    """The parts of a browser's PushSubscription the server needs."""
+
+    endpoint = serializers.URLField(max_length=1000)
+    p256dh = serializers.CharField(max_length=200)
+    auth = serializers.CharField(max_length=100)
+
+    def validate_endpoint(self, value):
+        if not value.startswith('https://'):
+            raise serializers.ValidationError('Must be https')
+        return value

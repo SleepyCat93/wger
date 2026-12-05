@@ -343,6 +343,11 @@ urlpatterns += [
         name='cycle-settings',
     ),
     path(
+        'api/v2/push-subscription/',
+        clinical_api_views.PushSubscriptionView.as_view(),
+        name='push-subscription',
+    ),
+    path(
         'api/v2/client-goal/',
         gym_api_views.ClientGoalView.as_view(),
         name='client-goal',

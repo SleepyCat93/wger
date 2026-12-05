@@ -696,6 +696,11 @@ WGER_SETTINGS = {
     'ALTCHA_TTL_SECONDS': 300,
     # Trainers and gym managers need a code sent by email to sign in (wger.core.login_code)
     'EMAIL_2FA_FOR_TRAINERS': False,
+    # Web Push for medication reminders (wger.clinical.push); off without keys.
+    # Generate them with: python3 manage.py generate-vapid-keys
+    'VAPID_PUBLIC_KEY': None,
+    'VAPID_PRIVATE_KEY': None,
+    'VAPID_SUBJECT': None,
     'ALLOW_REGISTRATION': True,
     # Show the public feature page to signed-out visitors. When False, the
     # start page and the feature page go straight to the login form.

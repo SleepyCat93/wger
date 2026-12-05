@@ -15,13 +15,17 @@
 #  along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 # Django
+from django.conf import settings
 from django.contrib.auth.models import User
 
 # Third Party
+from drf_spectacular.utils import extend_schema
 from rest_framework import (
     generics,
     permissions,
 )
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
 # wger
 from wger.clinical.api.serializers import (
@@ -31,6 +35,7 @@ from wger.clinical.api.serializers import (
     LabResultSerializer,
     MedicationLogSerializer,
     MedicationSerializer,
+    PushSubscriptionSerializer,
 )
 from wger.clinical.models import (
     CycleDay,
@@ -39,6 +44,7 @@ from wger.clinical.models import (
     LabResult,
     Medication,
     MedicationLog,
+    PushSubscription,
 )
 from wger.gym.acting import OwnUserWrites
 from wger.utils.viewsets import WgerOwnerObjectModelViewSet
@@ -188,3 +194,50 @@ class CycleDayViewSet(WgerOwnerObjectModelViewSet):
     @staticmethod
     def get_owner_objects():
         return [(User, 'user')]
+
+
+@extend_schema(exclude=True)
+class PushSubscriptionView(APIView):
+    """
+    Register (POST) or remove (DELETE) this device for medication reminders
+    by Web Push. Always the signed-in user's own: refused while a trainer acts
+    as a client. GET returns the server's public VAPID key (404 when push is off).
+    """
+
+    permission_classes = (permissions.IsAuthenticated,)
+
+    def _acting(self, request):
+        # wger
+        from wger.gym.acting import ACT_AS_HEADER
+
+        return bool(request.META.get(ACT_AS_HEADER))
+
+    def get(self, request):
+        # wger
+        from wger.clinical.push import configured
+
+        if not configured():
+            return Response(status=404)
+        return Response({'public_key': settings.WGER_SETTINGS['VAPID_PUBLIC_KEY']})
+
+    def post(self, request):
+        if self._acting(request):
+            return Response(status=403)
+        serializer = PushSubscriptionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        PushSubscription.objects.update_or_create(
+            endpoint=data['endpoint'],
+            defaults={'user': request.user, 'p256dh': data['p256dh'], 'auth': data['auth']},
+        )
+        return Response(status=201)
+
+    def delete(self, request):
+        if self._acting(request):
+            return Response(status=403)
+        endpoint = request.data.get('endpoint') if isinstance(request.data, dict) else None
+        qs = PushSubscription.objects.filter(user=request.user)
+        if endpoint:
+            qs = qs.filter(endpoint=endpoint)
+        qs.delete()
+        return Response(status=204)
