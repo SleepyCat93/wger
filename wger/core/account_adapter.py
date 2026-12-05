@@ -98,10 +98,43 @@ class WgerAccountAdapter(DefaultAccountAdapter):
             # wger
             from wger.core import login_code
 
-            error = login_code.verify_login(request, user)
+            # Confirming the password of a session that is already signed in
+            # (allauth's reauthentication, e.g. before adding a passkey) needs
+            # no new email code: that session got past it at sign-in.
+            reauthenticating = getattr(request, '_wger_reauthenticating', False)
+            error = None if reauthenticating else login_code.verify_login(request, user)
             if error:
                 raise forms.ValidationError(LOGIN_CODE_MESSAGES[error], code=error)
         return user
+
+    def reauthenticate(self, user, password):
+        # Third Party
+        from allauth.core import context
+
+        request = context.request
+        request._wger_reauthenticating = True
+        try:
+            return super().reauthenticate(user, password)
+        finally:
+            request._wger_reauthenticating = False
+
+    def pre_login(self, request, user, **kwargs):
+        """
+        Every way in (password, passkey) ends here: accounts kept to the
+        tailnet stay out of the public gateway even with a passkey. A passkey
+        login skips authenticate() above, and needs no email code: the device
+        and the person's fingerprint, face or PIN are already two factors.
+        """
+        # Third Party
+        from allauth.account.internal.stagekit import clear_login
+
+        # wger
+        from wger.utils.public_access import refused_from_public
+
+        if refused_from_public(request, user):
+            clear_login(request)
+            return self.respond_user_inactive(request, user)
+        return super().pre_login(request, user, **kwargs)
 
     def is_open_for_signup(self, request):
         return settings.WGER_SETTINGS['ALLOW_REGISTRATION']

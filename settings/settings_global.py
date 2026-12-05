@@ -305,6 +305,9 @@ MFA_TOTP_ISSUER = 'wger'
 # button), but not for passwordless signup.
 MFA_PASSKEY_LOGIN_ENABLED = True
 MFA_PASSKEY_SIGNUP_ENABLED = False
+# Passkeys sign in on their own and never add a step to a password login
+# (wger.core.mfa_adapter)
+MFA_ADAPTER = 'wger.core.mfa_adapter.WgerMFAAdapter'
 
 #
 # Social account providers
@@ -637,7 +640,13 @@ CORS_ORIGIN_ALLOW_ALL = True
 CORS_URLS_REGEX = r'^/(api|allauth/app)/.*$'
 # The default headers plus the one trainers use to act for a client and the
 # key the GT app sends so the public gateway lets it through (X-GT-App)
-CORS_ALLOW_HEADERS = (*default_cors_headers, 'x-act-as-user', 'x-gt-app', 'x-altcha', 'x-login-code')
+CORS_ALLOW_HEADERS = (
+    *default_cors_headers,
+    'x-act-as-user',
+    'x-gt-app',
+    'x-altcha',
+    'x-login-code',
+)
 
 #
 # Ignore these URLs if they cause 404
