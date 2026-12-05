@@ -637,7 +637,7 @@ CORS_ORIGIN_ALLOW_ALL = True
 CORS_URLS_REGEX = r'^/(api|allauth/app)/.*$'
 # The default headers plus the one trainers use to act for a client and the
 # key the GT app sends so the public gateway lets it through (X-GT-App)
-CORS_ALLOW_HEADERS = (*default_cors_headers, 'x-act-as-user', 'x-gt-app')
+CORS_ALLOW_HEADERS = (*default_cors_headers, 'x-act-as-user', 'x-gt-app', 'x-altcha')
 
 #
 # Ignore these URLs if they cause 404
@@ -653,6 +653,8 @@ AUTH_PASSWORD_VALIDATORS = [
     },
     {
         'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        # OWASP ASVS V2.1: 12 or more for new and changed passwords
+        'OPTIONS': {'min_length': 12},
     },
     {
         'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
@@ -688,6 +690,10 @@ WGER_SETTINGS = {
     # Usernames or emails that may only sign in from the tailnet, never through
     # the public gateway (staff, superusers and gym managers always are).
     'TAILNET_ONLY_USERS': [],
+    # Proof-of-work challenge at login (wger.core.login_challenge); off without a key
+    'ALTCHA_HMAC_KEY': None,
+    'ALTCHA_MAX_NUMBER': 100_000,
+    'ALTCHA_TTL_SECONDS': 300,
     'ALLOW_REGISTRATION': True,
     # Show the public feature page to signed-out visitors. When False, the
     # start page and the feature page go straight to the login form.

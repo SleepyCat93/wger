@@ -54,6 +54,24 @@ class WgerAccountAdapter(DefaultAccountAdapter):
     def get_email_confirmation_url(self, request, emailconfirmation):
         return on_site_url(super().get_email_confirmation_url(request, emailconfirmation))
 
+    def pre_authenticate(self, request, **credentials):
+        """
+        The login needs a solved proof-of-work challenge (wger.core.login_challenge)
+        when ALTCHA_HMAC_KEY is set: bots pay for every password they try.
+        """
+        # Django
+        from django import forms
+
+        # wger
+        from wger.core import login_challenge
+
+        super().pre_authenticate(request, **credentials)
+        if not login_challenge.check_request(request):
+            raise forms.ValidationError(
+                'Comprobación de seguridad caducada. Vuelve a intentarlo.',
+                code='login_challenge_failed',
+            )
+
     def authenticate(self, request, **credentials):
         """
         Accounts kept to the tailnet (see wger.utils.public_access) cannot sign

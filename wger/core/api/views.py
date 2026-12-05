@@ -49,6 +49,7 @@ from rest_framework import (
 )
 from rest_framework.decorators import (
     api_view,
+    authentication_classes,
     permission_classes,
     throttle_classes,
 )
@@ -491,3 +492,22 @@ def upload_powersync_data(request):
     if result is not None:
         return JsonResponse(result, status=200)
     return JsonResponse({'status': 'ok!'}, status=200)
+
+
+@extend_schema(exclude=True)
+@api_view(['GET'])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def login_challenge(request):
+    """
+    A proof-of-work challenge for the next login (see wger.core.login_challenge).
+    404 when the check is off, so clients know to skip it.
+    """
+    # wger
+    from wger.core import login_challenge as challenge
+
+    if not challenge.enabled():
+        return Response(status=404)
+    response = Response(challenge.create_challenge())
+    response['Cache-Control'] = 'no-store'
+    return response
