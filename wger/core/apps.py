@@ -22,4 +22,5 @@ class CoreConfig(AppConfig):
 
     def ready(self):
         import wger.core.checks  # noqa: F401
+        import wger.core.passkey_notify  # noqa: F401
         import wger.core.signals  # noqa: F401
