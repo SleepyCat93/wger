@@ -13,3 +13,6 @@ FROM ${BASE_IMAGE}
 
 COPY --chown=wger:wger wger /home/wger/src/wger
 COPY --chown=wger:wger settings /home/wger/src/settings
+
+# Dependencies the fork adds on top of the base image (keep in step with pyproject.toml)
+RUN python3 -m pip install --user --no-cache-dir --break-system-packages "pywebpush==2.5.0"

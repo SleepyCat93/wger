@@ -331,6 +331,7 @@ urlpatterns += [
         name='exercise-submission',
     ),
     path('api/v2/check-language/', core_api_views.check_language, name='check-language'),
+    path('api/v2/login-challenge/', core_api_views.login_challenge, name='login-challenge'),
     path(
         'api/v2/userprofile/',
         core_api_views.UserProfileView.as_view(),
@@ -340,6 +341,11 @@ urlpatterns += [
         'api/v2/cycle-settings/',
         clinical_api_views.CycleSettingsView.as_view(),
         name='cycle-settings',
+    ),
+    path(
+        'api/v2/push-subscription/',
+        clinical_api_views.PushSubscriptionView.as_view(),
+        name='push-subscription',
     ),
     path(
         'api/v2/client-goal/',

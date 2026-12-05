@@ -66,6 +66,7 @@ dependencies = [
     "requests~=2.34.0",
     "tqdm~=4.70.0",
     "tzdata~=2026.6",
+    "pywebpush>=2.0,<3",
 ]
 
 [dependency-groups]

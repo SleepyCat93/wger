@@ -88,7 +88,10 @@ class OidcTokenAuthentication(TokenAuthentication):
         if not is_provider_configured():
             return None
 
-        result = super().authenticate(request)
+        # wger
+        from wger.utils.public_access import check_public_access
+
+        result = check_public_access(request, super().authenticate(request))
         if result is None:
             return None
 

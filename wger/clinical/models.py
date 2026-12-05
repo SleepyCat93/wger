@@ -223,3 +223,25 @@ class CycleDay(models.Model):
 
     def get_owner_object(self):
         return self
+
+
+class PushSubscription(models.Model):
+    """
+    A browser or installed web app (PWA) that receives the user's medication
+    reminders by Web Push. Only generic text is ever sent through it.
+    """
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='push_subscriptions')
+    endpoint = models.URLField(max_length=1000, unique=True)
+    p256dh = models.CharField(max_length=200)
+    auth = models.CharField(max_length=100)
+    created = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('id',)
+
+    def __str__(self):
+        return f'{self.user_id}: {self.endpoint[:40]}'
+
+    def get_owner_object(self):
+        return self

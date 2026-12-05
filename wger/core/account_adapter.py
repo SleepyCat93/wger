@@ -45,6 +45,13 @@ def on_site_url(url: str) -> str:
     return make_absolute_url(urlunsplit(('', '', parts.path, parts.query, parts.fragment)))
 
 
+LOGIN_CODE_MESSAGES = {
+    'email_code_required': 'Te hemos enviado un código a tu correo.',
+    'email_code_invalid': 'Código incorrecto o caducado.',
+    'email_code_limit': 'Demasiados códigos enviados. Espera una hora.',
+}
+
+
 class WgerAccountAdapter(DefaultAccountAdapter):
     """Wger Account Adapter for allauth"""
 
@@ -53,6 +60,48 @@ class WgerAccountAdapter(DefaultAccountAdapter):
 
     def get_email_confirmation_url(self, request, emailconfirmation):
         return on_site_url(super().get_email_confirmation_url(request, emailconfirmation))
+
+    def pre_authenticate(self, request, **credentials):
+        """
+        The login needs a solved proof-of-work challenge (wger.core.login_challenge)
+        when ALTCHA_HMAC_KEY is set: bots pay for every password they try.
+        """
+        # Django
+        from django import forms
+
+        # wger
+        from wger.core import login_challenge
+
+        super().pre_authenticate(request, **credentials)
+        if not login_challenge.check_request(request):
+            raise forms.ValidationError(
+                'Comprobación de seguridad caducada. Vuelve a intentarlo.',
+                code='login_challenge_failed',
+            )
+
+    def authenticate(self, request, **credentials):
+        """
+        Accounts kept to the tailnet (see wger.utils.public_access) cannot sign
+        in through the public gateway: same answer as a wrong password.
+        """
+        # wger
+        from wger.utils.public_access import refused_from_public
+
+        user = super().authenticate(request, **credentials)
+        if user is not None and refused_from_public(request, user):
+            self.authentication_failed(request, **credentials)
+            return None
+        if user is not None:
+            # Django
+            from django import forms
+
+            # wger
+            from wger.core import login_code
+
+            error = login_code.verify_login(request, user)
+            if error:
+                raise forms.ValidationError(LOGIN_CODE_MESSAGES[error], code=error)
+        return user
 
     def is_open_for_signup(self, request):
         return settings.WGER_SETTINGS['ALLOW_REGISTRATION']

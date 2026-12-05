@@ -29,6 +29,7 @@ from rest_framework.exceptions import AuthenticationFailed
 
 # wger
 from wger.gym.acting import apply_act_as
+from wger.utils.public_access import check_public_access
 from wger.utils.timezone_auth import activate_user_timezone
 
 
@@ -52,7 +53,7 @@ class HeadlessJWTAuthentication(JWTTokenAuthentication):
             result = super().authenticate(request)
         except AuthenticationFailed:
             return None
-        result = apply_act_as(request, result)
+        result = apply_act_as(request, check_public_access(request, result))
         if result is not None:
             activate_user_timezone(result[0])
         return result
