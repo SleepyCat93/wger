@@ -343,6 +343,11 @@ urlpatterns += [
         name='cycle-settings',
     ),
     path(
+        'api/v2/rest-timer/',
+        clinical_api_views.RestTimerView.as_view(),
+        name='rest-timer',
+    ),
+    path(
         'api/v2/push-subscription/',
         clinical_api_views.PushSubscriptionView.as_view(),
         name='push-subscription',
@@ -361,6 +366,11 @@ urlpatterns += [
         'api/v2/processor-agreement/',
         gym_api_views.ProcessorAgreementView.as_view(),
         name='processor-agreement',
+    ),
+    path(
+        'api/v2/trainer-new-client/',
+        gym_api_views.TrainerNewClientView.as_view(),
+        name='trainer-new-client',
     ),
     path(
         'api/v2/my-trainers/',

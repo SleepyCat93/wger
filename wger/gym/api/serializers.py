@@ -55,8 +55,9 @@ class TrainerClientSerializer(serializers.ModelSerializer):
             'client_last_name',
             'client_consented',
             'created',
+            'added_by_trainer',
         )
-        read_only_fields = ('created',)
+        read_only_fields = ('created', 'added_by_trainer')
 
     def get_client_consented(self, obj: TrainerClient) -> bool:
         """Whether the client accepted the current privacy terms (a trainer can act for them)"""
@@ -155,6 +156,27 @@ class GymMemberCreateSerializer(serializers.Serializer):
         if value and User.objects.filter(email__iexact=value).exists():
             raise serializers.ValidationError('This email is already in use.')
         return value
+
+
+class TrainerClientCreateSerializer(GymMemberCreateSerializer):
+    """
+    A new client account a trainer creates: always a member of the trainer's
+    gym, assigned to that trainer
+    """
+
+    role = None
+    gym = None
+    trainer = None
+
+
+class TrainerClientQuotaSerializer(serializers.Serializer):
+    """
+    How many client accounts the trainer may still create
+    """
+
+    limit = serializers.IntegerField(read_only=True)
+    created = serializers.IntegerField(read_only=True)
+    left = serializers.IntegerField(read_only=True)
 
 
 class ConsentSerializer(serializers.Serializer):

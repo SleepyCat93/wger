@@ -99,8 +99,8 @@ def users_due(now: datetime.datetime | None = None):
     return list(due.values())
 
 
-def send_to_user(user) -> int:
-    """Send the generic reminder to every subscription of the user."""
+def send_to_user(user, payload: dict | None = None, ttl: int = 3600) -> int:
+    """Send the generic reminder (or this payload) to every subscription of the user."""
     # Third Party
     from pywebpush import (
         WebPushException,
@@ -108,7 +108,7 @@ def send_to_user(user) -> int:
     )
 
     sent = 0
-    payload = json.dumps({'title': TITLE, 'body': BODY, 'url': URL})
+    data = json.dumps(payload or {'title': TITLE, 'body': BODY, 'url': URL})
     claims = {'sub': settings.WGER_SETTINGS.get('VAPID_SUBJECT') or 'mailto:admin@example.com'}
     for sub in PushSubscription.objects.filter(user=user):
         try:
@@ -117,10 +117,10 @@ def send_to_user(user) -> int:
                     'endpoint': sub.endpoint,
                     'keys': {'p256dh': sub.p256dh, 'auth': sub.auth},
                 },
-                data=payload,
+                data=data,
                 vapid_private_key=settings.WGER_SETTINGS['VAPID_PRIVATE_KEY'],
                 vapid_claims=dict(claims),
-                ttl=3600,
+                ttl=ttl,
                 timeout=10,
             )
             sent += 1
@@ -137,3 +137,59 @@ def send_due_reminders(now: datetime.datetime | None = None) -> int:
     if not configured():
         return 0
     return sum(send_to_user(u) for u in users_due(now))
+
+
+# ---- End of the rest between sets ---------------------------------------------
+#
+# During a guided workout in the browser the page asks for one push when the
+# rest is over, so the phone buzzes with the screen locked (a page cannot run
+# its own timer then). Only the newest request of each user counts: a new one
+# or DELETE replaces the token the pending task carries, and that task then
+# sends nothing. The text is generic as well.
+
+REST_TITLE = 'Descanso terminado'
+REST_BODY = 'Toca la siguiente serie.'
+REST_URL = '/ejercicios/entreno'
+REST_MAX_SECONDS = 30 * 60
+
+
+def rest_key(user_id: int) -> str:
+    return f'rest-timer:{user_id}'
+
+
+def schedule_rest_over(user, seconds: int) -> bool:
+    """Queue the push for the end of this rest; False when it cannot be sent."""
+    # Standard Library
+    import uuid
+
+    if not configured() or not settings.WGER_SETTINGS.get('USE_CELERY'):
+        return False
+    if not PushSubscription.objects.filter(user=user).exists():
+        return False
+    # wger
+    from wger.clinical.tasks import send_rest_over_push_task
+
+    token = uuid.uuid4().hex
+    cache.set(rest_key(user.pk), token, timeout=seconds + 300)
+    send_rest_over_push_task.apply_async((user.pk, token), countdown=seconds)
+    return True
+
+
+def cancel_rest_over(user) -> None:
+    cache.delete(rest_key(user.pk))
+
+
+def send_rest_over(user_id: int, token: str) -> int:
+    """The queued push, unless a newer request or a cancel replaced it."""
+    if cache.get(rest_key(user_id)) != token:
+        return 0
+    cache.delete(rest_key(user_id))
+    # Django
+    from django.contrib.auth.models import User
+
+    user = User.objects.filter(pk=user_id).first()
+    if user is None:
+        return 0
+    payload = {'title': REST_TITLE, 'body': REST_BODY, 'url': REST_URL, 'kind': 'rest'}
+    # Late is useless: drop it if the phone cannot get it within a minute
+    return send_to_user(user, payload, ttl=60)

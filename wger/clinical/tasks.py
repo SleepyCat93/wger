@@ -39,6 +39,15 @@ def send_medication_push_task():
         logger.info(f'Sent {sent} medication push reminders')
 
 
+@app.task
+def send_rest_over_push_task(user_id: int, token: str):
+    """The end of a rest between sets (see wger.clinical.push.schedule_rest_over)."""
+    # wger
+    from wger.clinical.push import send_rest_over
+
+    send_rest_over(user_id, token)
+
+
 @app.on_after_finalize.connect
 def setup_periodic_tasks(sender, **kwargs):
     sender.add_periodic_task(

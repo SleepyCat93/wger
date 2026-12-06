@@ -54,6 +54,8 @@ from wger.gym.api.serializers import (
     GymMemberSerializer,
     MyTrainerSerializer,
     ProcessorAgreementSerializer,
+    TrainerClientCreateSerializer,
+    TrainerClientQuotaSerializer,
     TrainerClientSerializer,
 )
 from wger.gym.helpers import (
@@ -72,6 +74,44 @@ from wger.gym.models import (
 from wger.gym.models.client_consent import required_consent_version
 from wger.gym.models.processor_agreement import required_agreement_version
 from wger.utils.helpers import password_generator
+
+
+def create_account(
+    *, gym, username, email, first_name, last_name, role='member', trainer=None, by_trainer=False
+):
+    """
+    A new account in the gym with a random password; returns (user, password)
+
+    A member can be assigned to a trainer at once. by_trainer marks the
+    assignment as the trainer's own (it counts towards TRAINER_CLIENT_LIMIT).
+    """
+    password = password_generator()
+    with transaction.atomic():
+        user = User.objects.create_user(username, email, password)
+        user.first_name = first_name
+        user.last_name = last_name
+        user.save()
+        user.userprofile.gym = gym
+        user.userprofile.save()
+        if role == 'trainer':
+            user.groups.add(Group.objects.get(name='gym_trainer'))
+            config = GymAdminConfig(user=user, gym=gym)
+        else:
+            user.groups.add(Group.objects.get(name='gym_member'))
+            config = GymUserConfig(user=user, gym=gym)
+        config.save()
+        if trainer is not None:
+            TrainerClient.objects.create(trainer=trainer, client=user, added_by_trainer=by_trainer)
+    return user, password
+
+
+def trainer_client_limit() -> int:
+    return int(settings.WGER_SETTINGS.get('TRAINER_CLIENT_LIMIT') or 0)
+
+
+def trainer_clients_created(trainer) -> int:
+    """Client accounts the trainer created that are still assigned to them"""
+    return TrainerClient.objects.filter(trainer=trainer, added_by_trainer=True).count()
 
 
 def is_manager(user) -> bool:
@@ -233,23 +273,15 @@ class GymMemberViewSet(viewsets.ReadOnlyModelViewSet):
             if trainer is None or not trainer.has_perm('gym.gym_trainer') or v['role'] != 'member':
                 raise ValidationError({'trainer': ['Not a trainer of this gym.']})
 
-        password = password_generator()
-        with transaction.atomic():
-            user = User.objects.create_user(v['username'], v['email'], password)
-            user.first_name = v['first_name']
-            user.last_name = v['last_name']
-            user.save()
-            user.userprofile.gym = gym
-            user.userprofile.save()
-            if v['role'] == 'trainer':
-                user.groups.add(Group.objects.get(name='gym_trainer'))
-                config = GymAdminConfig(user=user, gym=gym)
-            else:
-                user.groups.add(Group.objects.get(name='gym_member'))
-                config = GymUserConfig(user=user, gym=gym)
-            config.save()
-            if trainer is not None:
-                TrainerClient.objects.create(trainer=trainer, client=user)
+        user, password = create_account(
+            gym=gym,
+            username=v['username'],
+            email=v['email'],
+            first_name=v['first_name'],
+            last_name=v['last_name'],
+            role=v['role'],
+            trainer=trainer,
+        )
 
         body = dict(GymMemberSerializer(user).data, password=password)
         return Response(body, status=status.HTTP_201_CREATED)
@@ -279,6 +311,78 @@ class GymMemberViewSet(viewsets.ReadOnlyModelViewSet):
         target.is_active = value
         target.save(update_fields=['is_active'])
         return Response(GymMemberSerializer(target).data)
+
+
+class TrainerNewClientPermission(permissions.BasePermission):
+    """
+    Trainers with a gym, never through X-Act-As-User
+    """
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not (user and user.is_authenticated):
+            return False
+        if getattr(request, 'acting_trainer', None) is not None:
+            return False
+        return user.has_perm('gym.gym_trainer')
+
+
+@extend_schema(summary='Client accounts created by the trainer')
+class TrainerNewClientView(APIView):
+    """
+    A trainer creates client accounts in their own gym, assigned to them
+
+    GET gives {limit, created, left}: the trainer may create up to
+    TRAINER_CLIENT_LIMIT clients (10 by default). Only accounts the trainer
+    created count, while they stay assigned to them; clients a manager assigns
+    do not. POST {username, first_name, last_name, email} creates the account
+    with a random password, returned once as "password". The trainer must have
+    accepted the data processing agreement, as for acting on a client.
+    """
+
+    permission_classes = (TrainerNewClientPermission,)
+    serializer_class = TrainerClientCreateSerializer
+
+    def quota(self, trainer) -> dict:
+        limit = trainer_client_limit()
+        created = trainer_clients_created(trainer)
+        return {'limit': limit, 'created': created, 'left': max(0, limit - created)}
+
+    @extend_schema(responses=TrainerClientQuotaSerializer)
+    def get(self, request):
+        return Response(TrainerClientQuotaSerializer(self.quota(request.user)).data)
+
+    def post(self, request):
+        trainer = request.user
+        if not ProcessorAgreement.has_current(trainer):
+            raise PermissionDenied('Accept the data processing agreement first')
+        gym = trainer.userprofile.gym
+        if gym is None:
+            raise ValidationError({'gym': ['You are not in a gym.']})
+
+        data = TrainerClientCreateSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        v = data.validated_data
+
+        # Lock the trainer's rows so two quick taps cannot both pass the limit
+        with transaction.atomic():
+            list(TrainerClient.objects.select_for_update().filter(trainer=trainer))
+            if trainer_clients_created(trainer) >= trainer_client_limit():
+                raise ValidationError(
+                    {'limit': [f'You can create up to {trainer_client_limit()} clients.']}
+                )
+            user, password = create_account(
+                gym=gym,
+                username=v['username'],
+                email=v['email'],
+                first_name=v['first_name'],
+                last_name=v['last_name'],
+                trainer=trainer,
+                by_trainer=True,
+            )
+        body = dict(GymMemberSerializer(user).data, password=password)
+        body['quota'] = self.quota(trainer)
+        return Response(body, status=status.HTTP_201_CREATED)
 
 
 @extend_schema(summary='Consent to the processing of health data')

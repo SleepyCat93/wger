@@ -197,6 +197,44 @@ class CycleDayViewSet(WgerOwnerObjectModelViewSet):
 
 
 @extend_schema(exclude=True)
+class RestTimerView(APIView):
+    """
+    POST {seconds}: send this user's devices one Web Push when the rest between
+    sets is over (answers {scheduled: false} when push is off or the user has
+    no subscription). A new POST replaces the previous one; DELETE cancels it.
+    Refused while a trainer acts as a client: the client's phone must not buzz.
+    """
+
+    permission_classes = (permissions.IsAuthenticated,)
+
+    def post(self, request):
+        # wger
+        from wger.clinical.push import (
+            REST_MAX_SECONDS,
+            schedule_rest_over,
+        )
+        from wger.gym.acting import deny_acting
+
+        deny_acting(request)
+        try:
+            seconds = int(request.data.get('seconds'))
+        except (TypeError, ValueError):
+            return Response({'seconds': ['A whole number of seconds']}, status=400)
+        if not 1 <= seconds <= REST_MAX_SECONDS:
+            return Response({'seconds': [f'Between 1 and {REST_MAX_SECONDS}']}, status=400)
+        return Response({'scheduled': schedule_rest_over(request.user, seconds)})
+
+    def delete(self, request):
+        # wger
+        from wger.clinical.push import cancel_rest_over
+        from wger.gym.acting import deny_acting
+
+        deny_acting(request)
+        cancel_rest_over(request.user)
+        return Response(status=204)
+
+
+@extend_schema(exclude=True)
 class PushSubscriptionView(APIView):
     """
     Register (POST) or remove (DELETE) this device for medication reminders
