@@ -44,6 +44,7 @@ from wger.gym.helpers import (
 )
 from wger.gym.models import (
     ClientConsent,
+    ProcessorAgreement,
     TrainerClient,
 )
 
@@ -107,6 +108,9 @@ def apply_act_as(request, result):
 
     if not can_act_for(trainer, client):
         raise PermissionDenied('You cannot act for this user')
+
+    if not ProcessorAgreement.has_current(trainer):
+        raise PermissionDenied('Accept the data processing agreement first')
 
     if not ClientConsent.has_current(client):
         raise PermissionDenied('This client has not accepted the privacy terms yet')

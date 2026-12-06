@@ -358,6 +358,21 @@ urlpatterns += [
         name='consent',
     ),
     path(
+        'api/v2/processor-agreement/',
+        gym_api_views.ProcessorAgreementView.as_view(),
+        name='processor-agreement',
+    ),
+    path(
+        'api/v2/my-trainers/',
+        gym_api_views.MyTrainersView.as_view(),
+        name='my-trainers',
+    ),
+    path(
+        'api/v2/source/',
+        gym_api_views.SourceView.as_view(),
+        name='source',
+    ),
+    path(
         'api/v2/meal-share/<uuid:pk>/',
         nutrition_api_views.MealShareView.as_view(),
         name='meal-share',

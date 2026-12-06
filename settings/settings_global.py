@@ -696,6 +696,13 @@ WGER_SETTINGS = {
     # is used (e.g. '2026-12'). Trainers cannot act for clients who have not
     # accepted it. Unset: nobody is asked.
     'CONSENT_VERSION': None,
+    # Version of the data processing agreement (GDPR art. 28) every trainer
+    # must accept before acting for clients (e.g. '2026-12'). Unset: nobody is asked.
+    'PROCESSOR_AGREEMENT_VERSION': None,
+    # Where users get the source code of this server (AGPL section 13) and the
+    # commit it runs, set at build time (SOURCE_COMMIT build argument).
+    'SOURCE_URL': 'https://github.com/SleepyCat93/wger',
+    'SOURCE_COMMIT': None,
     # Usernames or emails that may only sign in from the tailnet, never through
     # the public gateway (staff, superusers and gym managers always are).
     'TAILNET_ONLY_USERS': [],
