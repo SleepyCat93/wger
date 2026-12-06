@@ -387,3 +387,96 @@ class GymMemberAccountsTestCase(WgerTestCase):
             format='json',
         )
         self.assertEqual(own.status_code, status.HTTP_403_FORBIDDEN)
+
+
+class TrainerNewClientTestCase(WgerTestCase):
+    """
+    Trainers create up to TRAINER_CLIENT_LIMIT client accounts, assigned to them
+    """
+
+    url = '/api/v2/trainer-new-client/'
+
+    def test_trainer_creates_a_client_assigned_to_them(self):
+        trainer = User.objects.get(username='trainer1')
+        api = api_as('trainer1')
+        self.assertEqual(api.get(self.url).data, {'limit': 10, 'created': 0, 'left': 10})
+
+        response = api.post(
+            self.url, {'username': 'nueva', 'first_name': 'Ana', 'role': 'trainer'}, format='json'
+        )
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        user = User.objects.get(username='nueva')
+        self.assertTrue(user.check_password(response.data['password']))
+        self.assertEqual(user.userprofile.gym_id, trainer.userprofile.gym_id)
+        # Always a client, whatever the request says
+        self.assertTrue(user.groups.filter(name='gym_member').exists())
+        self.assertFalse(user.has_perm('gym.gym_trainer'))
+        link = TrainerClient.objects.get(client=user)
+        self.assertEqual(link.trainer, trainer)
+        self.assertTrue(link.added_by_trainer)
+        self.assertEqual(response.data['quota'], {'limit': 10, 'created': 1, 'left': 9})
+
+        # The new client shows in the trainer's list
+        clients = api.get('/api/v2/trainer-client/').data['results']
+        self.assertIn('nueva', [c['client_username'] for c in clients])
+
+    def test_limit(self):
+        trainer = User.objects.get(username='trainer1')
+        api = api_as('trainer1')
+        with self.settings(WGER_SETTINGS={**self.settings_wger(), 'TRAINER_CLIENT_LIMIT': 2}):
+            for name in ('c1', 'c2'):
+                self.assertEqual(
+                    api.post(self.url, {'username': name}, format='json').status_code,
+                    status.HTTP_201_CREATED,
+                )
+            response = api.post(self.url, {'username': 'c3'}, format='json')
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertIn('limit', response.data)
+            self.assertFalse(User.objects.filter(username='c3').exists())
+
+            # Clients a manager assigns do not count
+            TrainerClient.objects.create(
+                trainer=trainer, client=User.objects.get(username='member1')
+            )
+            self.assertEqual(api.get(self.url).data['created'], 2)
+
+            # A client moved to another trainer frees the place
+            TrainerClient.objects.filter(client__username='c1').delete()
+            self.assertEqual(
+                api.post(self.url, {'username': 'c3'}, format='json').status_code,
+                status.HTTP_201_CREATED,
+            )
+
+    def settings_wger(self):
+        # Django
+        from django.conf import settings
+
+        return dict(settings.WGER_SETTINGS)
+
+    def test_members_and_acting_cannot(self):
+        self.assertEqual(
+            api_as('member1').post(self.url, {'username': 'x1'}, format='json').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        client = User.objects.get(username='member1')
+        TrainerClient.objects.create(trainer=User.objects.get(username='trainer1'), client=client)
+        api = api_as('trainer1', act_as=client)
+        self.assertEqual(
+            api.post(self.url, {'username': 'x2'}, format='json').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertFalse(User.objects.filter(username__in=('x1', 'x2')).exists())
+
+    def test_taken_username(self):
+        response = api_as('trainer1').post(self.url, {'username': 'member1'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('username', response.data)
+
+    def test_needs_processor_agreement(self):
+        api = api_as('trainer1')
+        with self.settings(
+            WGER_SETTINGS={**self.settings_wger(), 'PROCESSOR_AGREEMENT_VERSION': '2026-12'}
+        ):
+            response = api.post(self.url, {'username': 'sinacuerdo'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertFalse(User.objects.filter(username='sinacuerdo').exists())

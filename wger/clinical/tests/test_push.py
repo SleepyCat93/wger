@@ -154,3 +154,80 @@ class PushApiTestCase(WgerTestCase):
         from rest_framework.test import APIClient
 
         self.assertIn(APIClient().get(self.URL).status_code, (401, 403))
+
+
+class RestTimerTestCase(WgerTestCase):
+    """
+    One push at the end of the rest between sets, only the newest counts
+    """
+
+    url = '/api/v2/rest-timer/'
+
+    def setUp(self):
+        super().setUp()
+        cache.clear()
+        self.override = self.settings(
+            WGER_SETTINGS={**settings.WGER_SETTINGS, **KEYS, 'USE_CELERY': True}
+        )
+        self.override.enable()
+        self.user = User.objects.get(username='test')
+        PushSubscription.objects.create(
+            user=self.user, endpoint='https://e/1', p256dh='k', auth='a'
+        )
+
+    def tearDown(self):
+        self.override.disable()
+        super().tearDown()
+
+    @mock.patch('wger.clinical.tasks.send_rest_over_push_task.apply_async')
+    def test_schedules_and_only_newest_is_sent(self, queue):
+        api = api_as('test')
+        response = api.post(self.url, {'seconds': 90}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data['scheduled'])
+        ((user_id, first),) = [c.args[0] for c in queue.call_args_list]
+        self.assertEqual(queue.call_args.kwargs['countdown'], 90)
+
+        api.post(self.url, {'seconds': 60}, format='json')
+        second = queue.call_args.args[0][1]
+
+        with mock.patch('pywebpush.webpush') as send:
+            self.assertEqual(push.send_rest_over(user_id, first), 0)
+            self.assertEqual(push.send_rest_over(user_id, second), 1)
+            # Once only
+            self.assertEqual(push.send_rest_over(user_id, second), 0)
+        body = json.loads(send.call_args.kwargs['data'])
+        self.assertEqual(body['kind'], 'rest')
+        self.assertEqual(send.call_args.kwargs['ttl'], 60)
+
+    @mock.patch('wger.clinical.tasks.send_rest_over_push_task.apply_async')
+    def test_cancel(self, queue):
+        api = api_as('test')
+        api.post(self.url, {'seconds': 30}, format='json')
+        user_id, token = queue.call_args.args[0]
+        self.assertEqual(api.delete(self.url).status_code, 204)
+        with mock.patch('pywebpush.webpush') as send:
+            self.assertEqual(push.send_rest_over(user_id, token), 0)
+        send.assert_not_called()
+
+    @mock.patch('wger.clinical.tasks.send_rest_over_push_task.apply_async')
+    def test_not_scheduled_without_subscription_or_celery(self, queue):
+        PushSubscription.objects.all().delete()
+        response = api_as('test').post(self.url, {'seconds': 30}, format='json')
+        self.assertFalse(response.data['scheduled'])
+        queue.assert_not_called()
+
+    def test_bad_seconds(self):
+        api = api_as('test')
+        for value in (0, 'x', 99999):
+            self.assertEqual(api.post(self.url, {'seconds': value}, format='json').status_code, 400)
+
+    def test_not_while_acting(self):
+        # wger
+        from wger.gym.models import TrainerClient
+
+        trainer = User.objects.get(username='trainer1')
+        client = User.objects.get(username='member1')
+        TrainerClient.objects.create(trainer=trainer, client=client)
+        api = api_as('trainer1', act_as=client)
+        self.assertEqual(api.post(self.url, {'seconds': 30}, format='json').status_code, 403)

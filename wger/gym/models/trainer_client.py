@@ -51,6 +51,12 @@ class TrainerClient(m.Model):
 
     created = m.DateTimeField(auto_now_add=True)
 
+    added_by_trainer = m.BooleanField(
+        verbose_name=_('Account created by the trainer'),
+        default=False,
+        help_text=_('Counts towards the clients a trainer may create (TRAINER_CLIENT_LIMIT).'),
+    )
+
     def __str__(self):
         return f'{self.trainer} → {self.client}'
 
