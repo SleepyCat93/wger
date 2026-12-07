@@ -45,7 +45,11 @@ from rest_framework import (
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.generics import CreateAPIView
-from rest_framework.parsers import MultiPartParser
+from rest_framework.parsers import (
+    FormParser,
+    JSONParser,
+    MultiPartParser,
+)
 from rest_framework.response import Response
 from rest_framework.viewsets import ModelViewSet
 
@@ -72,6 +76,7 @@ from wger.exercises.api.serializers import (
     ExerciseTranslationSerializer,
     ExerciseVideoSerializer,
     MuscleSerializer,
+    NewOwnExerciseSerializer,
     UserExerciseSerializer,
 )
 from wger.exercises.api.throttling import CreateScopedRateThrottle
@@ -89,12 +94,22 @@ from wger.exercises.models import (
     UserExercise,
 )
 from wger.exercises.user_exercise_sharing import (
+    all_trainers,
     already_have,
+    create_own_exercise,
     share_exercise,
     share_with_clients,
+    share_with_trainers,
     shared_with,
+    shared_with_trainers,
 )
 from wger.exercises.views.helper import StreamVerbs
+from wger.exercises.visibility import (
+    public_exercises,
+    sees_every_exercise,
+    visible_exercises,
+)
+from wger.gym.helpers import is_any_gym_admin
 from wger.utils.api_schema import ImageThumbnailsSerializer
 from wger.utils.cache import CacheKeyMapper
 from wger.utils.url import make_absolute_url
@@ -118,6 +133,9 @@ class ExerciseViewSet(ModelViewSet):
     ordering_fields = '__all__'
     ordering = ['id']
     filterset_class = ExerciseListFilterSet
+
+    def get_queryset(self):
+        return visible_exercises(super().get_queryset(), self.request.user)
 
     def perform_create(self, serializer):
         """
@@ -198,6 +216,10 @@ class ExerciseTranslationViewSet(ModelViewSet):
     throttle_classes = (CreateScopedRateThrottle,)
     throttle_scope = 'exercise_create'
     serializer_class = ExerciseTranslationSerializer
+
+    def get_queryset(self):
+        return visible_exercises(super().get_queryset(), self.request.user, 'exercise')
+
     ordering_fields = '__all__'
     ordering = ['name', 'id']
     filterset_fields = (
@@ -263,19 +285,25 @@ class ExerciseInfoViewset(viewsets.ReadOnlyModelViewSet):
         Used by retrieve() and the cache-miss path in list(); warm list() requests
         skip it entirely (see list()).
         """
-        return Exercise.objects.select_related(
-            'category',
-            'license',
-        ).prefetch_related(
-            'muscles',
-            'muscles_secondary',
-            'equipment',
-            'exerciseimage_set',
-            'exercisevideo_set',
-            Prefetch(
-                'translations',
-                queryset=Translation.objects.prefetch_related('alias_set', 'exercisecomment_set'),
-            ),
+        return (
+            visible_exercises(Exercise.objects, self.request.user)
+            .select_related(
+                'category',
+                'license',
+            )
+            .prefetch_related(
+                'muscles',
+                'muscles_secondary',
+                'equipment',
+                'exerciseimage_set',
+                'exercisevideo_set',
+                Prefetch(
+                    'translations',
+                    queryset=Translation.objects.prefetch_related(
+                        'alias_set', 'exercisecomment_set'
+                    ),
+                ),
+            )
         )
 
     def list(self, request, *args, **kwargs):
@@ -283,7 +311,9 @@ class ExerciseInfoViewset(viewsets.ReadOnlyModelViewSet):
 
         # Only id + uuid are needed to build the cache keys: filtering/ordering
         # still apply, but no related rows are pulled.
-        queryset = self.filter_queryset(Exercise.objects.only('id', 'uuid'))
+        queryset = self.filter_queryset(
+            visible_exercises(Exercise.objects.only('id', 'uuid'), request.user)
+        )
         page = self.paginate_queryset(queryset)
         exercises = page if page is not None else list(queryset)
 
@@ -387,6 +417,10 @@ class ExerciseImageViewSet(ModelViewSet):
         'license_author',
     )
 
+    def get_queryset(self):
+        # The answers are cached for everyone: private exercises stay out
+        return public_exercises(super().get_queryset(), 'exercise')
+
     @method_decorator(cache_page(settings.WGER_SETTINGS['EXERCISE_CACHE_TTL']))
     def dispatch(self, request, *args, **kwargs):
         return super().dispatch(request, *args, **kwargs)
@@ -452,6 +486,9 @@ class ExerciseVideoViewSet(ModelViewSet):
         'license_author',
     )
 
+    def get_queryset(self):
+        return visible_exercises(super().get_queryset(), self.request.user, 'exercise')
+
     def check_permissions(self, request):
         super().check_permissions(request)
 
@@ -501,7 +538,7 @@ class ExerciseCommentViewSet(ModelViewSet):
         if language:
             translations = Translation.objects.filter(language=language)
             qs = ExerciseComment.objects.filter(translation__in=translations)
-        return qs
+        return visible_exercises(qs, self.request.user, 'translation__exercise')
 
     def perform_create(self, serializer):
         """
@@ -537,6 +574,9 @@ class ExerciseAliasViewSet(ModelViewSet):
     ordering_fields = '__all__'
     ordering = ['id']
     filterset_fields = ('alias', 'translation')
+
+    def get_queryset(self):
+        return visible_exercises(super().get_queryset(), self.request.user, 'translation__exercise')
 
     def perform_create(self, serializer):
         """
@@ -683,3 +723,66 @@ class UserExerciseViewSet(
         else:
             shared = shared_with(item)
         return Response({'clients': shared, 'already': already_have(item)})
+
+    @action(
+        detail=False,
+        methods=['post'],
+        url_path='new',
+        parser_classes=(MultiPartParser, FormParser, JSONParser),
+    )
+    def new(self, request):
+        """
+        A trainer creating their own exercise: private, in their library as
+        created. Multipart with name, description, category, muscles,
+        muscles_secondary, equipment and optionally image and video.
+        """
+        if getattr(request, 'acting_trainer', None) is not None:
+            raise PermissionDenied('Not available while acting as a client')
+        if not (request.user.is_superuser or is_any_gym_admin(request.user)):
+            raise PermissionDenied('Only trainers create exercises')
+
+        # Lists come as repeated form fields
+        data = request.data
+        if hasattr(data, 'getlist'):
+            data = {
+                key: data.getlist(key)
+                if key in ('muscles', 'muscles_secondary', 'equipment')
+                else data.get(key)
+                for key in data.keys()
+            }
+        serializer = NewOwnExerciseSerializer(data=data)
+        serializer.is_valid(raise_exception=True)
+        item = create_own_exercise(request.user, serializer.validated_data)
+        return Response(self.get_serializer(item).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['get', 'post'], url_path='share-trainers')
+    def share_trainers(self, request, pk=None):
+        """
+        The server administrator giving an exercise to other trainers
+
+        GET lists the trainers ({id, name}) and those who have it from the
+        administrator (shared); POST {trainers: [user ids]} gives it to exactly
+        those trainers.
+        """
+        if getattr(request, 'acting_trainer', None) is not None:
+            raise PermissionDenied('Not available while acting as a client')
+        if not sees_every_exercise(request.user):
+            raise PermissionDenied('Only the server administrator shares with trainers')
+
+        item = self.get_object()
+        if request.method == 'POST':
+            ids = request.data.get('trainers')
+            if not isinstance(ids, list) or not all(isinstance(t, int) for t in ids):
+                return Response(
+                    {'trainers': ['A list of user ids']}, status=status.HTTP_400_BAD_REQUEST
+                )
+            share_with_trainers(item, ids)
+        trainers = all_trainers(exclude=request.user)
+        return Response(
+            {
+                'trainers': [
+                    {'id': t.pk, 'name': t.get_full_name() or t.username} for t in trainers
+                ],
+                'shared': shared_with_trainers(item),
+            }
+        )
