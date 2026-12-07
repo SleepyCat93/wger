@@ -12,6 +12,14 @@
 ARG BASE_IMAGE=wger/server:latest
 FROM ${BASE_IMAGE}
 
+# Security fixes for the base image's Ubuntu packages (openssl, libc, python...):
+# the upstream image is only rebuilt now and then, so apply pending updates here.
+USER root
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade --no-install-recommends \
+    && apt-get clean && rm -rf /var/lib/apt/lists/*
+USER wger
+
 COPY --chown=wger:wger wger /home/wger/src/wger
 COPY --chown=wger:wger settings /home/wger/src/settings
 
