@@ -21,6 +21,7 @@ from difflib import SequenceMatcher
 from django.conf import settings
 from django.contrib.postgres.search import TrigramSimilarity
 from django.core.cache import cache
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import (
     models,
     transaction,
@@ -910,3 +911,66 @@ class UserExerciseSerializer(serializers.ModelSerializer):
         if user is None:
             return None
         return user.get_full_name() or user.username
+
+
+class NewOwnExerciseSerializer(serializers.Serializer):
+    """
+    A trainer's own exercise: name and description in one language, the
+    category, muscles and equipment, and optionally a photo and a video
+    """
+
+    name = serializers.CharField(max_length=200, trim_whitespace=True)
+    description = serializers.CharField(
+        max_length=2000, required=False, allow_blank=True, default=''
+    )
+    language = serializers.CharField(max_length=2, required=False, default='es')
+    category = serializers.PrimaryKeyRelatedField(queryset=ExerciseCategory.objects.all())
+    muscles = serializers.PrimaryKeyRelatedField(
+        queryset=Muscle.objects.all(), many=True, required=False
+    )
+    muscles_secondary = serializers.PrimaryKeyRelatedField(
+        queryset=Muscle.objects.all(), many=True, required=False
+    )
+    equipment = serializers.PrimaryKeyRelatedField(
+        queryset=Equipment.objects.all(), many=True, required=False
+    )
+    image = serializers.ImageField(required=False, allow_null=True)
+    video = serializers.FileField(required=False, allow_null=True)
+
+    def validate_name(self, value: str) -> str:
+        if len(value.strip()) < 2:
+            raise serializers.ValidationError('Too short')
+        return value.strip()
+
+    def validate_language(self, value: str):
+        # wger
+        from wger.core.models import Language
+
+        language = Language.objects.filter(short_name=value).first()
+        if language is None:
+            raise serializers.ValidationError('Unknown language')
+        return language
+
+    def validate_image(self, value):
+        if value:
+            # wger
+            from wger.utils.images import validate_image_static_no_animation
+
+            try:
+                validate_image_static_no_animation(value)
+            except DjangoValidationError as e:
+                raise serializers.ValidationError(e.messages)
+        return value
+
+    def validate_video(self, value):
+        if value:
+            if not settings.WGER_SETTINGS['ALLOW_UPLOAD_VIDEOS']:
+                raise serializers.ValidationError('Video uploads are disabled on this server.')
+            # wger
+            from wger.exercises.models.video import validate_video
+
+            try:
+                validate_video(value)
+            except DjangoValidationError as e:
+                raise serializers.ValidationError(e.messages)
+        return value

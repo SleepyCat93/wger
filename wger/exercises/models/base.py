@@ -25,6 +25,7 @@ from typing import (
 )
 
 # Django
+from django.conf import settings
 from django.core.checks import Warning
 from django.db import (
     OperationalError,
@@ -154,6 +155,24 @@ class Exercise(AbstractLicenseModel, AbstractHistoryMixin, models.Model):
         auto_now=True,
     )
     """Datetime of last modification"""
+
+    is_private = models.BooleanField(
+        'Private',
+        default=False,
+        help_text='Created by a trainer for their own library: only the people who have it '
+        'in their library find it in the catalogue',
+    )
+    """A trainer's own exercise, see wger.exercises.visibility"""
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        verbose_name='Owner',
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='+',
+    )
+    """The trainer who created a private exercise"""
 
     history = HistoricalRecords()
     """Edit history"""
