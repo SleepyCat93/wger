@@ -175,3 +175,33 @@ class BarcodeSearchFallsBackToUsda(BaseTestCase, ApiBaseTestCase):
         mock_off.return_value = Ingredient.objects.get(pk=1)
         self.client.get(self.url + '?code=49000028911')
         mock_usda.assert_not_called()
+
+    @patch('wger.nutrition.models.Ingredient.fetch_ingredient_from_usda')
+    @patch('wger.nutrition.models.Ingredient.fetch_ingredient_from_off')
+    def test_unknown_code_not_asked_again(self, mock_off: MagicMock, mock_usda: MagicMock):
+        """A code neither source knows does not hold a worker on every scan"""
+        mock_off.return_value = None
+        mock_usda.return_value = None
+
+        for _ in range(3):
+            response = self.client.get(self.url + '?code=4900002891199')
+            self.assertEqual(response.status_code, status.HTTP_200_OK)
+            self.assertEqual(response.data['count'], 0)
+
+        self.assertEqual(mock_off.call_count, 1)
+        self.assertEqual(mock_usda.call_count, 1)
+
+
+class UsdaTimeBudgetTestCase(WgerTestCase):
+    """A slow USDA stops after the time budget instead of trying every padded form"""
+
+    @patch('wger.nutrition.models.ingredient.time.monotonic')
+    @patch('wger.nutrition.models.ingredient.requests.get')
+    def test_gives_up_when_too_slow(self, mock_get: MagicMock, mock_clock: MagicMock):
+        # Start, then each loop check: the first search starts, the second is too late
+        mock_clock.side_effect = [0, 1, 100, 100]
+        mock_get.return_value = response({'foods': []})
+
+        with with_key():
+            self.assertIsNone(Ingredient.fetch_ingredient_from_usda('49000028911'))
+        self.assertEqual(mock_get.call_count, 1)

@@ -6,54 +6,53 @@ from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
-
     dependencies = [
-        ("exercises", "0043_fill_user_exercise"),
+        ('exercises', '0043_fill_user_exercise'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.AddField(
-            model_name="exercise",
-            name="is_private",
+            model_name='exercise',
+            name='is_private',
             field=models.BooleanField(
                 default=False,
-                help_text="Created by a trainer for their own library: only the people who have it in their library find it in the catalogue",
-                verbose_name="Private",
+                help_text='Created by a trainer for their own library: only the people who have it in their library find it in the catalogue',
+                verbose_name='Private',
             ),
         ),
         migrations.AddField(
-            model_name="exercise",
-            name="owner",
+            model_name='exercise',
+            name='owner',
             field=models.ForeignKey(
                 blank=True,
                 null=True,
                 on_delete=django.db.models.deletion.SET_NULL,
-                related_name="+",
+                related_name='+',
                 to=settings.AUTH_USER_MODEL,
-                verbose_name="Owner",
+                verbose_name='Owner',
             ),
         ),
         migrations.AddField(
-            model_name="historicalexercise",
-            name="is_private",
+            model_name='historicalexercise',
+            name='is_private',
             field=models.BooleanField(
                 default=False,
-                help_text="Created by a trainer for their own library: only the people who have it in their library find it in the catalogue",
-                verbose_name="Private",
+                help_text='Created by a trainer for their own library: only the people who have it in their library find it in the catalogue',
+                verbose_name='Private',
             ),
         ),
         migrations.AddField(
-            model_name="historicalexercise",
-            name="owner",
+            model_name='historicalexercise',
+            name='owner',
             field=models.ForeignKey(
                 blank=True,
                 db_constraint=False,
                 null=True,
                 on_delete=django.db.models.deletion.DO_NOTHING,
-                related_name="+",
+                related_name='+',
                 to=settings.AUTH_USER_MODEL,
-                verbose_name="Owner",
+                verbose_name='Owner',
             ),
         ),
     ]

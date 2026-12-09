@@ -343,6 +343,10 @@ CORS_ALLOWED_ORIGINS = env.list('CORS_ALLOWED_ORIGINS', default=[])
 if CORS_ALLOWED_ORIGINS:
     CORS_ORIGIN_ALLOW_ALL = False
 
+# A missing security setting stops the server from starting (wger.core.gt_checks).
+# Only for a development or test server: GT_SETTINGS_CHECK=False.
+GT_SETTINGS_CHECK = env.bool('GT_SETTINGS_CHECK', True)
+
 if env.bool('X_FORWARDED_PROTO_HEADER_SET', False):
     SECURE_PROXY_SSL_HEADER = (
         env.str('SECURE_PROXY_SSL_HEADER', 'HTTP_X_FORWARDED_PROTO'),

@@ -39,6 +39,7 @@ from rest_framework.exceptions import (
     ValidationError,
 )
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 # wger
@@ -517,6 +518,9 @@ class AccountDeleteView(APIView):
 
     permission_classes = (permissions.IsAuthenticated,)
     serializer_class = AccountDeleteSerializer
+    # The password is checked here: no guessing it with a stolen token
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = 'account_delete'
 
     def post(self, request):
         deny_acting(request)
