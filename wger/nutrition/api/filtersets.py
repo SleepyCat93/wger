@@ -21,6 +21,7 @@ from django.contrib.postgres.search import (
     TrigramSimilarity,
     TrigramStrictWordSimilarity,
 )
+from django.core.cache import cache
 from django.db.models import (
     Case,
     Exists,
@@ -52,6 +53,9 @@ from wger.utils.language import load_language
 
 
 logger = logging.getLogger(__name__)
+
+BARCODE_MISS_TTL = 6 * 3600
+"""Seconds a barcode unknown to OFF and USDA is not looked up remotely again"""
 
 
 def _has_literal_trigram(value: str) -> bool:
@@ -115,12 +119,19 @@ class IngredientFilterSet(filters.FilterSet):
 
         result = queryset.filter(code=value)
         if not result.exists():
+            # A code neither OFF nor USDA knows is not asked again for a while:
+            # each remote lookup holds a server worker for seconds.
+            miss_key = f'barcode-remote-miss:{value}'
+            if cache.get(miss_key):
+                return result
             logger.debug('barcode not found locally, trying to fetch ingredient from OFF')
             ingredient = Ingredient.fetch_ingredient_from_off(value)
             if ingredient is None:
                 ingredient = Ingredient.fetch_ingredient_from_usda(value)
             if ingredient is not None:
                 result = queryset.filter(pk=ingredient.pk)
+            else:
+                cache.set(miss_key, 1, timeout=BARCODE_MISS_TTL)
 
         return result
 

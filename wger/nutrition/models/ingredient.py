@@ -16,6 +16,7 @@
 
 # Standard Library
 import logging
+import time
 import uuid as uuid
 from decimal import Decimal
 from json import JSONDecodeError
@@ -59,6 +60,9 @@ from wger.utils.requests import wger_user_agent
 
 
 logger = logging.getLogger(__name__)
+
+USDA_TIME_BUDGET = 8
+"""Seconds after which no further USDA search is started for one barcode"""
 
 
 class Ingredient(AbstractLicenseModel, models.Model):
@@ -641,7 +645,11 @@ class Ingredient(AbstractLicenseModel, models.Model):
             # USDA keeps gtinUpc sometimes with 12 digits, sometimes padded to
             # 13 or 14, and only finds the exact form: try each one in turn.
             match = None
+            deadline = time.monotonic() + USDA_TIME_BUDGET
             for query in dict.fromkeys([code, code.zfill(14), code.zfill(13)]):
+                if time.monotonic() > deadline:
+                    logger.info('USDA lookup gave up: too slow')
+                    return None
                 response = requests.get(
                     f'{cls.USDA_API}/foods/search',
                     params={'query': query, 'dataType': 'Branded', 'pageSize': 25},

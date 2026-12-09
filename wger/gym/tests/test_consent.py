@@ -128,3 +128,12 @@ class AccountDeleteTestCase(WgerTestCase):
     def test_needs_login(self):
         response = self.client.post(self.url, {'password': 'x'})
         self.assertIn(response.status_code, (401, 403))
+
+    def test_password_guesses_are_limited(self):
+        """With a stolen token nobody can try password after password"""
+        api = api_as('member1')
+        codes = [
+            api.post(self.url, {'password': 'nope'}, format='json').status_code for _ in range(6)
+        ]
+        self.assertEqual(codes[:5], [status.HTTP_400_BAD_REQUEST] * 5)
+        self.assertEqual(codes[5], status.HTTP_429_TOO_MANY_REQUESTS)

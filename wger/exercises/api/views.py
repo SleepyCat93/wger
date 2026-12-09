@@ -51,6 +51,7 @@ from rest_framework.parsers import (
     MultiPartParser,
 )
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework.viewsets import ModelViewSet
 
 # wger
@@ -617,6 +618,12 @@ class MuscleViewSet(viewsets.ReadOnlyModelViewSet):
         return super().dispatch(request, *args, **kwargs)
 
 
+class OwnExerciseCreateThrottle(UserRateThrottle):
+    """Trainer's own exercises per day (each may carry a 100 MB video)"""
+
+    scope = 'exercise_own_create'
+
+
 class UserExerciseViewSet(
     mixins.CreateModelMixin,
     mixins.DestroyModelMixin,
@@ -729,6 +736,8 @@ class UserExerciseViewSet(
         methods=['post'],
         url_path='new',
         parser_classes=(MultiPartParser, FormParser, JSONParser),
+        # Each request may carry a 100 MB video: cap what one trainer uploads a day
+        throttle_classes=(OwnExerciseCreateThrottle,),
     )
     def new(self, request):
         """

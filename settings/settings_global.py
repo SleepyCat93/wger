@@ -570,6 +570,12 @@ REST_FRAMEWORK = {
 
         # Guest accounts with demo data (core:user:demo-entries), per IP
         'demo_entries': '10/day',
+
+        # A trainer's own exercises with photo and video (my-exercise/new)
+        'exercise_own_create': '30/day',
+
+        # Deleting the own account checks the password (account-delete)
+        'account_delete': '5/hour',
     },
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
@@ -647,6 +653,10 @@ CORS_ALLOW_HEADERS = (
     'x-altcha',
     'x-login-code',
 )
+
+# Refuse to start without the settings a GT server needs (wger.core.gt_checks).
+# Off here; settings.main turns it on for the Docker image.
+GT_SETTINGS_CHECK = False
 
 #
 # Ignore these URLs if they cause 404

@@ -1,0 +1,58 @@
+# CI of the GT fork. Upstream's workflows only run on master; this fork's work
+# lands on gt/main, so without this file no pull request was ever checked.
+name: GT CI
+
+on:
+  push:
+    branches: [ gt/main ]
+  pull_request:
+    branches: [ gt/main ]
+
+concurrency:
+  group: gt-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Ruff (lint and format)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - run: uv sync --only-group dev
+      - run: uv run ruff check --output-format=github
+      - run: uv run ruff format --check
+
+  test:
+    name: Tests (python 3.13)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      DJANGO_SETTINGS_MODULE: settings.ci
+      DJANGO_MEDIA_ROOT: /tmp/wger-test
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Install dependencies
+        run: |
+          uv sync --group dev --python 3.13
+          mkdir -p /tmp/wger-test
+      - name: Check the migrations
+        run: uv run ./manage.py makemigrations --check --dry-run
+      - name: Test the application
+        run: uv run ./manage.py test --parallel auto

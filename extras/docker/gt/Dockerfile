@@ -9,7 +9,13 @@
 #     --build-arg SOURCE_COMMIT=$(git rev-parse HEAD) -t wger-gt:dev .
 #
 # For anything beyond the test instance, build extras/docker/production instead.
-ARG BASE_IMAGE=wger/server:latest
+#
+# The base is pinned by digest, so every build (and every rollback) starts from
+# the same upstream image. To move to a newer one, read its digest with
+#   docker buildx imagetools inspect wger/server:latest
+# (or Docker Hub's tag page), put it here, and test it on the test server first.
+# wger/server:latest of 2026-12-04, the base of the image in production since 2026-12-07.
+ARG BASE_IMAGE=wger/server@sha256:2e6f9a0bcc81c852adbe1606c81aa37c4d364a5f672745cc19629a0fb17d1571
 FROM ${BASE_IMAGE}
 
 # Security fixes for the base image's Ubuntu packages (openssl, libc, python...):

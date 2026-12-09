@@ -17,6 +17,7 @@
 import io
 import shutil
 import tempfile
+from unittest.mock import patch
 
 # Django
 from django.contrib.auth.models import User
@@ -26,6 +27,7 @@ from django.test import override_settings
 # Third Party
 from PIL import Image
 from rest_framework import status
+from rest_framework.throttling import SimpleRateThrottle
 
 # wger
 from wger.core.tests.base_testcase import WgerTestCase
@@ -188,3 +190,11 @@ class OwnExerciseTestCase(WgerTestCase):
         self.create()
         page = api_as('member1').get('/api/v2/exerciseinfo/').data
         self.assertEqual(page['count'], Exercise.objects.count() - 1)
+
+    def test_creations_per_day_are_limited(self):
+        """Each request may carry a large video: one trainer cannot fill the disk"""
+        rates = {'exercise_own_create': '2/day'}
+        with patch.dict(SimpleRateThrottle.THROTTLE_RATES, rates):
+            codes = [self.create(name=f'Ejercicio casero {i}').status_code for i in range(3)]
+        self.assertEqual(codes[:2], [status.HTTP_201_CREATED] * 2)
+        self.assertEqual(codes[2], status.HTTP_429_TOO_MANY_REQUESTS)
