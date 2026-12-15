@@ -60,7 +60,7 @@ class PushTestCase(WgerTestCase):
             user=self.user, name='Secreto', dose='1', unit='mg', times=['09:00']
         )
         PushSubscription.objects.create(
-            user=self.user, endpoint='https://push.example/1', p256dh='k', auth='a'
+            user=self.user, endpoint='https://fcm.googleapis.com/fcm/send/1', p256dh='k', auth='a'
         )
 
     def tearDown(self):
@@ -124,7 +124,7 @@ class PushTestCase(WgerTestCase):
 
 class PushApiTestCase(WgerTestCase):
     URL = '/api/v2/push-subscription/'
-    SUB = {'endpoint': 'https://push.example/x', 'p256dh': 'k', 'auth': 'a'}
+    SUB = {'endpoint': 'https://fcm.googleapis.com/fcm/send/x', 'p256dh': 'k', 'auth': 'a'}
 
     def setUp(self):
         super().setUp()
@@ -149,6 +149,47 @@ class PushApiTestCase(WgerTestCase):
         bad = {**self.SUB, 'endpoint': 'http://push.example/x'}
         self.assertEqual(api_as('test').post(self.URL, bad, format='json').status_code, 400)
 
+    def test_only_browser_push_services(self):
+        """The server POSTs to the endpoint: no other host (SSRF)"""
+        api = api_as('test')
+        for endpoint in (
+            'https://luigi.tailddf2b1.ts.net:16443/api/v2/',
+            'https://fcm.googleapis.com:8443/x',
+            'https://user:pw@fcm.googleapis.com/x',
+            'https://fcm.googleapis.com.evil.example/x',
+            'https://evilnotify.windows.com/x',
+            'https://127.0.0.1/x',
+        ):
+            bad = {**self.SUB, 'endpoint': endpoint}
+            self.assertEqual(api.post(self.URL, bad, format='json').status_code, 400, endpoint)
+        self.assertFalse(PushSubscription.objects.exists())
+        for endpoint in (
+            'https://updates.push.services.mozilla.com/wpush/v2/x',
+            'https://wns2-db5p.notify.windows.com/w/?token=x',
+        ):
+            good = {**self.SUB, 'endpoint': endpoint}
+            self.assertEqual(api.post(self.URL, good, format='json').status_code, 201, endpoint)
+
+    def test_stored_endpoint_not_allowed_is_not_used(self):
+        user = User.objects.get(username='test')
+        PushSubscription.objects.create(
+            user=user, endpoint='https://internal.example/x', p256dh='k', auth='a'
+        )
+        with mock.patch('pywebpush.webpush') as send:
+            self.assertEqual(push.send_to_user(user), 0)
+        send.assert_not_called()
+        self.assertFalse(PushSubscription.objects.exists())
+
+    def test_few_devices_per_user(self):
+        api = api_as('test')
+        for i in range(12):
+            sub = {**self.SUB, 'endpoint': f'https://fcm.googleapis.com/fcm/send/{i}'}
+            self.assertEqual(api.post(self.URL, sub, format='json').status_code, 201)
+        kept = PushSubscription.objects.filter(user__username='test')
+        self.assertEqual(kept.count(), 10)
+        self.assertFalse(kept.filter(endpoint__endswith='/send/0').exists())
+        self.assertTrue(kept.filter(endpoint__endswith='/send/11').exists())
+
     def test_anonymous_refused(self):
         # Third Party
         from rest_framework.test import APIClient
@@ -172,7 +213,7 @@ class RestTimerTestCase(WgerTestCase):
         self.override.enable()
         self.user = User.objects.get(username='test')
         PushSubscription.objects.create(
-            user=self.user, endpoint='https://e/1', p256dh='k', auth='a'
+            user=self.user, endpoint='https://web.push.apple.com/1', p256dh='k', auth='a'
         )
 
     def tearDown(self):

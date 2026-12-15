@@ -268,6 +268,10 @@ class PushSubscriptionView(APIView):
             endpoint=data['endpoint'],
             defaults={'user': request.user, 'p256dh': data['p256dh'], 'auth': data['auth']},
         )
+        # A handful of devices per person: the oldest ones make room
+        limit = int(settings.WGER_SETTINGS.get('PUSH_MAX_SUBSCRIPTIONS') or 10)
+        extra = PushSubscription.objects.filter(user=request.user).order_by('-id')[limit:]
+        PushSubscription.objects.filter(pk__in=[s.pk for s in extra]).delete()
         return Response(status=201)
 
     def delete(self, request):

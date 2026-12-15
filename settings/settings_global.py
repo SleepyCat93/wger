@@ -732,6 +732,15 @@ WGER_SETTINGS = {
     'VAPID_PUBLIC_KEY': None,
     'VAPID_PRIVATE_KEY': None,
     'VAPID_SUBJECT': None,
+    # The browsers' push services: the only hosts the server sends Web Push to
+    'PUSH_ALLOWED_HOSTS': [
+        'fcm.googleapis.com',
+        'android.googleapis.com',
+        'updates.push.services.mozilla.com',
+        'web.push.apple.com',
+        '.notify.windows.com',
+    ],
+    'PUSH_MAX_SUBSCRIPTIONS': 10,
     'ALLOW_REGISTRATION': True,
     # Show the public feature page to signed-out visitors. When False, the
     # start page and the feature page go straight to the login form.

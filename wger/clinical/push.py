@@ -50,6 +50,39 @@ BODY = 'Tienes una toma pendiente. Ábrela para verla.'
 URL = '/medicacion'
 
 
+def allowed_endpoint(endpoint: str) -> bool:
+    """
+    The subscription points at a browser's push service (HTTPS, default port).
+
+    The server POSTs to every stored endpoint, so any other address would let
+    a signed-in user make it send requests to hosts of their choice (SSRF),
+    the tailnet's own services included. A host listed with a leading dot
+    matches its subdomains.
+    """
+    # Standard Library
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(endpoint)
+        port = parts.port
+    except ValueError:
+        return False
+    host = (parts.hostname or '').lower()
+    if parts.scheme != 'https' or not host or parts.username or parts.password:
+        return False
+    if port not in (None, 443):
+        return False
+    for allowed in settings.WGER_SETTINGS.get('PUSH_ALLOWED_HOSTS') or []:
+        allowed = allowed.strip().lower()
+        if not allowed:
+            continue
+        if allowed.startswith('.') and host.endswith(allowed):
+            return True
+        if host == allowed:
+            return True
+    return False
+
+
 def configured() -> bool:
     return bool(settings.WGER_SETTINGS.get('VAPID_PRIVATE_KEY')) and bool(
         settings.WGER_SETTINGS.get('VAPID_PUBLIC_KEY')
@@ -111,6 +144,11 @@ def send_to_user(user, payload: dict | None = None, ttl: int = 3600) -> int:
     data = json.dumps(payload or {'title': TITLE, 'body': BODY, 'url': URL})
     claims = {'sub': settings.WGER_SETTINGS.get('VAPID_SUBJECT') or 'mailto:admin@example.com'}
     for sub in PushSubscription.objects.filter(user=user):
+        if not allowed_endpoint(sub.endpoint):
+            # Stored before the list of push services, or the list changed
+            logger.warning('Web Push endpoint not allowed for user %s, removed', user.pk)
+            sub.delete()
+            continue
         try:
             webpush(
                 subscription_info={

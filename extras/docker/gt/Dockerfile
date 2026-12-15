@@ -29,8 +29,12 @@ USER wger
 COPY --chown=wger:wger wger /home/wger/src/wger
 COPY --chown=wger:wger settings /home/wger/src/settings
 
-# Dependencies the fork adds on top of the base image (keep in step with pyproject.toml)
-RUN python3 -m pip install --user --no-cache-dir --break-system-packages "pywebpush==2.5.0"
+# Dependencies the fork adds on top of the base image (keep in step with pyproject.toml),
+# and security releases newer than the base image's (keep in step with uv.lock):
+# Django 6.0.11 fixes seven CVEs of the 6.0.10 in the base image.
+RUN python3 -m pip install --user --no-cache-dir --break-system-packages \
+    "pywebpush==2.5.0" \
+    "Django==6.0.11"
 
 # The commit this image runs, so the app links to its exact source code (AGPL
 # section 13). Build with --build-arg SOURCE_COMMIT=$(git rev-parse HEAD).
