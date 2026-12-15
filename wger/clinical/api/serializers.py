@@ -195,6 +195,11 @@ class PushSubscriptionSerializer(serializers.Serializer):
     auth = serializers.CharField(max_length=100)
 
     def validate_endpoint(self, value):
+        # wger
+        from wger.clinical.push import allowed_endpoint
+
         if not value.startswith('https://'):
             raise serializers.ValidationError('Must be https')
+        if not allowed_endpoint(value):
+            raise serializers.ValidationError('Not a known push service')
         return value

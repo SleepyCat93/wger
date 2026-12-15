@@ -264,10 +264,16 @@ class PushSubscriptionView(APIView):
         serializer = PushSubscriptionSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        PushSubscription.objects.update_or_create(
+        sub, _ = PushSubscription.objects.update_or_create(
             endpoint=data['endpoint'],
             defaults={'user': request.user, 'p256dh': data['p256dh'], 'auth': data['auth']},
         )
+        limit = int(settings.WGER_SETTINGS.get('PUSH_MAX_SUBSCRIPTIONS') or 10)
+        # A handful of devices per person: the oldest others make room, never
+        # the one just registered (an endpoint moved from another account keeps its old id)
+        others = PushSubscription.objects.filter(user=request.user).exclude(pk=sub.pk)
+        extra = others.order_by('-id')[max(limit - 1, 0) :]
+        PushSubscription.objects.filter(pk__in=[s.pk for s in extra]).delete()
         return Response(status=201)
 
     def delete(self, request):
