@@ -50,6 +50,16 @@ BODY = 'Tienes una toma pendiente. Ábrela para verla.'
 URL = '/medicacion'
 
 
+# The browsers' push services, when the settings name none
+DEFAULT_PUSH_HOSTS = (
+    'fcm.googleapis.com',
+    'android.googleapis.com',
+    'updates.push.services.mozilla.com',
+    'web.push.apple.com',
+    '.notify.windows.com',
+)
+
+
 def allowed_endpoint(endpoint: str) -> bool:
     """
     The subscription points at a browser's push service (HTTPS, default port).
@@ -72,7 +82,10 @@ def allowed_endpoint(endpoint: str) -> bool:
         return False
     if port not in (None, 443):
         return False
-    for allowed in settings.WGER_SETTINGS.get('PUSH_ALLOWED_HOSTS') or []:
+    # A settings file without the list keeps the browsers' services, so no
+    # subscription is dropped for a missing setting
+    hosts = settings.WGER_SETTINGS.get('PUSH_ALLOWED_HOSTS') or DEFAULT_PUSH_HOSTS
+    for allowed in hosts:
         allowed = allowed.strip().lower()
         if not allowed:
             continue

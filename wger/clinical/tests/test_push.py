@@ -190,6 +190,26 @@ class PushApiTestCase(WgerTestCase):
         self.assertFalse(kept.filter(endpoint__endswith='/send/0').exists())
         self.assertTrue(kept.filter(endpoint__endswith='/send/11').exists())
 
+    def test_missing_setting_keeps_browser_services(self):
+        with self.settings(WGER_SETTINGS={**settings.WGER_SETTINGS, 'PUSH_ALLOWED_HOSTS': None}):
+            self.assertTrue(push.allowed_endpoint('https://fcm.googleapis.com/fcm/send/x'))
+            self.assertFalse(push.allowed_endpoint('https://internal.example/x'))
+
+    def test_device_moved_from_another_account_is_kept(self):
+        other = User.objects.get(username='admin')
+        moved = 'https://fcm.googleapis.com/fcm/send/moved'
+        PushSubscription.objects.create(user=other, endpoint=moved, p256dh='k', auth='a')
+        api = api_as('test')
+        for i in range(10):
+            sub = {**self.SUB, 'endpoint': f'https://fcm.googleapis.com/fcm/send/{i}'}
+            api.post(self.URL, sub, format='json')
+        self.assertEqual(
+            api.post(self.URL, {**self.SUB, 'endpoint': moved}, format='json').status_code, 201
+        )
+        kept = PushSubscription.objects.filter(user__username='test')
+        self.assertEqual(kept.count(), 10)
+        self.assertTrue(kept.filter(endpoint=moved).exists())
+
     def test_anonymous_refused(self):
         # Third Party
         from rest_framework.test import APIClient
