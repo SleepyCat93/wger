@@ -6,7 +6,8 @@
 # frontend assets). Build from the repository root:
 #
 #   docker build -f extras/docker/gt/Dockerfile \
-#     --build-arg SOURCE_COMMIT=$(git rev-parse HEAD) -t wger-gt:dev .
+#     --build-arg SOURCE_COMMIT=$(git rev-parse HEAD) \
+#     --build-arg APT_REFRESH=$(date +%F) -t wger-gt:dev .
 #
 # For anything beyond the test instance, build extras/docker/production instead.
 #
@@ -20,8 +21,13 @@ FROM ${BASE_IMAGE}
 
 # Security fixes for the base image's Ubuntu packages (openssl, libc, python...):
 # the upstream image is only rebuilt now and then, so apply pending updates here.
+# Docker caches this layer while the base digest stays the same, so without a
+# changing value the updates of the first build would be reused forever. Pass
+# the day of the build to rerun it:  --build-arg APT_REFRESH=$(date +%F)
+ARG APT_REFRESH=""
 USER root
-RUN apt-get update \
+RUN echo "Ubuntu updates as of: ${APT_REFRESH:-cached layer}" \
+    && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get -y upgrade --no-install-recommends \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
 USER wger
